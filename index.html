@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<title>Israel Trains</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Trains">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#dbe7ec" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0d171c" media="(prefers-color-scheme: dark)">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="icon" href="icons/icon-180.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="map" aria-label="Map of trains"></canvas>
+
+<aside id="panel">
+  <header>
+    <div id="clock">--:--</div>
+    <div id="when"></div>
+  </header>
+  <div class="seg" id="routes" role="group" aria-label="Route"></div>
+  <div id="note" hidden></div>
+  <div id="list"></div>
+</aside>
+
+<div id="mapbtns">
+  <button id="lang" aria-label="Switch station name language">עב</button>
+  <button id="fit" aria-label="Fit route on map"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg></button>
+</div>
+
+<footer id="bar">
+  <button id="now">Now</button>
+  <button id="play" aria-label="Play"></button>
+  <button id="speed" aria-label="Playback speed"></button>
+  <input id="slider" type="range" min="0" max="86399" step="30" aria-label="Time of day">
+  <input id="date" type="date" aria-label="Date">
+</footer>
+<script src="app.js"></script>
+</body>
+</html>
