@@ -5,7 +5,7 @@ const store = { get(k) { try { return localStorage.getItem(k) } catch { return n
 let D, st, segs = new Map(), trips, routes, route, lang = store.get('lang') || 'en';
 let autoFit = true, live = true, playing = false, speed = +store.get('speed') || 60;
 let day, time;              // viewed weekday (0 = Sunday) and seconds since its midnight
-let sel = null, selStation = null, dayCache = {}, theme = {};
+let sel = null, selStation = null, dayCache = {};
 
 // ---- time (always Israel time, whatever the iPad's own time zone is) ----
 const fmt = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jerusalem', hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' });
@@ -57,74 +57,157 @@ function locate(t, s) {           // s = seconds on the trip's own clock
   let i = 0; while (i < t.n - 1 && s >= t.arr[i + 1]) i++;
   if (s <= t.dep[i] || i === t.n - 1) {
     const g = i < t.n - 1 ? segs.get(t.p[i] + '-' + t.p[i + 1]) : segs.get(t.p[i - 1] + '-' + t.p[i]);
-    return { i, stopped: true, pos: along(g, i < t.n - 1 ? 0 : 1) };
+    const f = i < t.n - 1 ? 0 : 1; return { i: i < t.n - 1 ? i : i - 1, stop: t.p[i], stopped: true, seg: g, d: f * g.len, pos: along(g, f) };
   }
-  return { i, stopped: false, pos: along(segs.get(t.p[i] + '-' + t.p[i + 1]), ease(s - t.dep[i], t.arr[i + 1] - t.dep[i] || 1)) };
+  const g = segs.get(t.p[i] + '-' + t.p[i + 1]), f = ease(s - t.dep[i], t.arr[i + 1] - t.dep[i] || 1); return { i, stopped: false, seg: g, d: f * g.len, pos: along(g, f) };
 }
 
 // ---- view ----
+const C = { land: '#31384d', sea: '#0e1c36', lake: '#000d2a', wood: '#0d3847', park: '#0d4956', reserve: '#22404f', town: '#162640', edge: '#0d1626',
+  road: ['#476889', '#3b556f', '#33475f', '#2c3c55'], rail: '#8390b5', text: '#eef1f7', dim: '#b6bfd2', a: '#ffab5e', b: '#6ee7d0', other: '#c9d2e6' };
 const cv = $('map'), cx = cv.getContext('2d'), base = document.createElement('canvas'), bx = base.getContext('2d');
-let W = 0, H = 0, dpr = 1, view = { x: 0, y: 0, k: 6 }, baseDirty = true, dirty = true, P = {}, hits = [];
+const PAD = 1.3;                         // the background is painted larger than the screen, so small pans only move it
+let W = 0, H = 0, dpr = 1, view = { x: 0, y: 0, k: 6 }, bv = null, baseDirty = true, dirty = true, movedAt = 0, P = {}, hits = [], M = null;
 const sx = x => (x - view.x) * view.k + W / 2, sy = y => (y - view.y) * view.k + H / 2;
 function touch() { baseDirty = dirty = true }
+function nudge() { dirty = true; movedAt = performance.now() }          // moved by hand: repaint the background once it settles
+function clampView() { view.k = Math.max(3.2, Math.min(1400, view.k)); view.x = Math.max(px(34.1), Math.min(px(35.8), view.x)); view.y = Math.max(py(33.4), Math.min(py(29.4), view.y)) }
 function resize() {
   const r = cv.getBoundingClientRect(); W = r.width; H = r.height; dpr = Math.min(window.devicePixelRatio || 1, 2);
-  for (const c of [cv, base]) { c.width = W * dpr; c.height = H * dpr } if (autoFit && route) fit(); touch();
+  cv.width = W * dpr; cv.height = H * dpr; base.width = Math.ceil(W * PAD * dpr); base.height = Math.ceil(H * PAD * dpr);
+  if (autoFit && route) fit(); touch();
 }
-function readTheme() { const s = getComputedStyle(document.documentElement); for (const k of ['sea', 'land', 'lake', 'rail', 'text', 'dim', 'panel', 'a', 'b', 'other']) theme[k] = s.getPropertyValue('--' + k).trim(); touch() }
 function fit() {
-  autoFit = true;
-  let pts;
+  autoFit = true; let pts;
   if (route.from == null) pts = st.map(s => [s.x, s.y]); else { pts = []; for (const s of route.segs) pts.push(...s.pts) }
   const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]), a = Math.min(...xs), b = Math.max(...xs), c = Math.min(...ys), d = Math.max(...ys);
-  view = { x: (a + b) / 2, y: (c + d) / 2, k: Math.min((W - 130) / (b - a || 1), (H - 100) / (d - c || 1)) }; touch();
+  view = { x: (a + b) / 2, y: (c + d) / 2, k: Math.min((W - 130) / (b - a || 1), (H - 100) / (d - c || 1)) }; clampView(); touch();
 }
-const color = t => t.routes.has('a') ? theme.a : t.routes.has('b') ? theme.b : theme.other;
+const color = t => t.routes.has('a') ? C.a : t.routes.has('b') ? C.b : C.other;
 const colorVar = t => t.routes.has('a') ? 'var(--a)' : t.routes.has('b') ? 'var(--b)' : 'var(--other)';
 const inRoute = t => route.from == null || t.routes.has(route.id);
 
+/** Groups shapes into 15-unit squares, so only what is on screen gets painted. */
+function tiles(shapes, close, unit = 1e4) {
+  const cells = new Map();
+  for (const rings of shapes) {
+    let a = 1e9, b = -1e9, c = 1e9, d = -1e9; const ps = rings.map(r => { const o = []; let x = 0, y = 0; for (let i = 0; i < r.length; i += 2) { x += r[i]; y += r[i + 1]; o.push(px(x / unit), py(y / unit)) } return o });
+    for (let i = 0; i < ps[0].length; i += 2) { const x = ps[0][i], y = ps[0][i + 1]; if (x < a) a = x; if (x > b) b = x; if (y < c) c = y; if (y > d) d = y }
+    const key = Math.floor(a / 15) + ',' + Math.floor(c / 15); let t = cells.get(key); if (!t) cells.set(key, t = { p: new Path2D(), a, b, c, d });
+    t.a = Math.min(t.a, a); t.b = Math.max(t.b, b); t.c = Math.min(t.c, c); t.d = Math.max(t.d, d);
+    for (const q of ps) { t.p.moveTo(q[0], q[1]); for (let i = 2; i < q.length; i += 2) t.p.lineTo(q[i], q[i + 1]); if (close) t.p.closePath() }
+  }
+  return [...cells.values()];
+}
+function box(g, x, y, w, h, r) { g.beginPath(); if (g.roundRect) g.roundRect(x, y, w, h, r); else g.rect(x, y, w, h) }
+
 function drawBase() {
-  baseDirty = false; const g = bx, k = view.k;
-  g.setTransform(dpr, 0, 0, dpr, 0, 0); g.fillStyle = theme.sea; g.fillRect(0, 0, W, H);
-  g.setTransform(dpr * k, 0, 0, dpr * k, dpr * (W / 2 - view.x * k), dpr * (H / 2 - view.y * k));
-  g.fillStyle = theme.land; g.fill(P.land, 'evenodd'); g.fillStyle = theme.lake; g.fill(P.lakes, 'evenodd');
-  g.lineJoin = g.lineCap = 'round'; g.strokeStyle = theme.rail; g.lineWidth = 1.6 / k; g.stroke(P.tracks);
-  for (const r of routes) if (r.path && (route.from == null || r === route)) { g.strokeStyle = theme[r.id]; g.globalAlpha = .45; g.lineWidth = 4 / k; g.stroke(r.path); g.globalAlpha = 1 }
-  // stations: focus stations claim label space first
-  g.setTransform(dpr, 0, 0, dpr, 0, 0);
-  const boxes = [], on = route.stops, order = [...st].sort((a, b) => b.rank - a.rank);
-  const pr = s => (s.key ? 2 : 0) + (on.has(s.i) ? 1 : 0); order.sort((a, b) => pr(b) - pr(a));
-  for (const s of order) {
-    const x = sx(s.x), y = sy(s.y); if (x < -20 || y < -20 || x > W + 20 || y > H + 20) continue;
-    const strong = s.key, r = strong ? 5 : 3;
-    g.beginPath(); g.arc(x, y, r, 0, 7); g.fillStyle = theme.panel; g.fill(); g.lineWidth = strong ? 2.5 : 1.5; g.strokeStyle = strong ? theme.text : theme.dim; g.stroke();
-    g.font = `${strong ? 650 : 450} ${strong ? 15 : 12.5}px -apple-system,system-ui,sans-serif`;
-    const w = g.measureText(nm(s.i)).width, h = strong ? 18 : 15;
-    for (const [bxx, byy] of [[x + r + 5, y - h / 2], [x - r - 5 - w, y - h / 2], [x - w / 2, y - r - h - 2], [x - w / 2, y + r + 3]]) {
-      const b = [bxx - 2, byy, bxx + w + 2, byy + h];
-      if (b[0] < 0 || b[2] > W || boxes.some(o => b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1])) continue;
-      boxes.push(b); g.direction = 'ltr'; g.textAlign = 'left'; g.textBaseline = 'middle';
-      g.lineWidth = 3.5; g.strokeStyle = theme.land; g.strokeText(nm(s.i), bxx, byy + h / 2);
-      g.fillStyle = strong || on.has(s.i) ? theme.text : theme.dim; g.fillText(nm(s.i), bxx, byy + h / 2); break;
+  baseDirty = false; bv = { ...view }; const g = bx, k = view.k, w = W * PAD, h = H * PAD;
+  const X = x => (x - bv.x) * k + w / 2, Y = y => (y - bv.y) * k + h / 2;
+  const x0 = bv.x - w / 2 / k, x1 = bv.x + w / 2 / k, y0 = bv.y - h / 2 / k, y1 = bv.y + h / 2 / k;
+  const seen = l => l.filter(t => t.b > x0 && t.a < x1 && t.d > y0 && t.c < y1);
+  const world = () => g.setTransform(dpr * k, 0, 0, dpr * k, dpr * (w / 2 - bv.x * k), dpr * (h / 2 - bv.y * k));
+  g.setTransform(dpr, 0, 0, dpr, 0, 0); g.fillStyle = C.land; g.fillRect(0, 0, w, h); world(); g.lineJoin = g.lineCap = 'round';
+  if (M) {
+    const fill = (l, c) => { g.fillStyle = c; for (const t of seen(l)) g.fill(t.p, 'evenodd') };
+    fill(M.reserves, C.reserve); fill(M.woods, C.wood); fill(M.towns, C.town); if (k > 14) fill(M.parks, C.park); fill(M.sea, C.sea); fill(M.lakes, C.lake);
+    const min = [0, 9, 20, 75], wide = [Math.min(7, 1.1 + k / 55), Math.min(5, .8 + k / 75), Math.min(4, .7 + k / 110), Math.min(3.2, .5 + k / 190)];
+    for (let i = 3; i >= 0; i--) if (k >= min[i]) {
+      const l = seen(M.roads[i]);
+      if (k > 45 && i < 3) { g.strokeStyle = C.edge; g.lineWidth = (wide[i] + 1.6) / k; for (const t of l) g.stroke(t.p) }
+      g.strokeStyle = C.road[i]; g.lineWidth = wide[i] / k; for (const t of l) g.stroke(t.p);
     }
   }
+  // the road data stops in Jordan: fade it out instead of cutting it off
+  const f0 = px(35.72), f1 = px(35.94), fade = g.createLinearGradient(f0, 0, f1, 0); fade.addColorStop(0, C.land + '00'); fade.addColorStop(1, C.land);
+  g.fillStyle = fade; g.fillRect(f0, y0, f1 - f0, y1 - y0); g.fillStyle = C.land; if (x1 > f1) g.fillRect(f1 - .01, y0, x1 - f1 + 1, y1 - y0);
+  // railway: a thin line with sleepers, like the one on a road map
+  g.strokeStyle = C.rail; g.lineWidth = 1.3 / k; for (const t of seen(P.tracks)) g.stroke(t.p);
+  if (k > 24) { g.lineCap = 'butt'; g.setLineDash([1.3 / k, 9 / k]); g.lineWidth = 5.5 / k; for (const t of seen(P.tracks)) g.stroke(t.p); g.setLineDash([]); g.lineCap = 'round' }
+  for (const r of routes) if (r.path && (route.from == null || r === route)) {
+    g.strokeStyle = C.edge; g.globalAlpha = .55; g.lineWidth = 6.5 / k; g.stroke(r.path); g.strokeStyle = C[r.id]; g.globalAlpha = .6; g.lineWidth = 3.2 / k; g.stroke(r.path); g.globalAlpha = 1;
+  }
+  g.setTransform(dpr, 0, 0, dpr, 0, 0); g.textBaseline = 'middle'; g.textAlign = 'left'; g.direction = 'ltr';
+  const boxes = [], free = b => b[0] > 2 && b[2] < w - 2 && !boxes.some(o => b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1]);
+  const write = (s, x, y, c) => { g.lineWidth = 3.5; g.strokeStyle = C.edge; g.strokeText(s, x, y); g.fillStyle = c; g.fillText(s, x, y) };
+  const on = route.stops, pr = s => (s.key ? 2 : 0) + (on.has(s.i) ? 1 : 0), near = [];
+  for (const s of [...st].sort((a, b) => pr(b) - pr(a) || b.rank - a.rank)) {
+    const x = X(s.x), y = Y(s.y); if (x < -20 || y < -20 || x > w + 20 || y > h + 20) continue;
+    const q = s.key ? 9 : k > 24 ? 7 : 3.5; near.push([x, y, s, q]); boxes.push([x - q, y - q, x + q, y + q]);
+  }
+  for (const [x, y, s, r] of near) {
+    const name = nm(s.i), h2 = s.key ? 18 : 15; g.font = `${s.key ? 650 : 500} ${s.key ? 15.5 : 12.5}px -apple-system,system-ui,sans-serif`; const tw = g.measureText(name).width;
+    for (const [a, b] of [[x + r + 5, y - h2 / 2], [x - r - 5 - tw, y - h2 / 2], [x - tw / 2, y - r - h2 - 2], [x - tw / 2, y + r + 3]]) {
+      const q = [a - 2, b, a + tw + 2, b + h2]; if (!free(q)) continue;
+      boxes.push(q); write(name, a, b + h2 / 2, s.key || on.has(s.i) ? '#fff' : C.dim); break;
+    }
+  }
+  if (M) for (const p of M.places) {
+    if (k < [90, 62, 30, 16, 9, 0][p[4]]) continue; const x = X(p[2]), y = Y(p[3]); if (x < 0 || y < 0 || x > w || y > h) continue;
+    const big = p[4] > 2, name = p[lang === 'he' ? 0 : 1]; g.font = `500 ${big ? 15 : 13}px -apple-system,system-ui,sans-serif`;
+    const tw = g.measureText(name).width, q = [x - tw / 2 - 4, y - 10, x + tw / 2 + 4, y + 10]; if (!free(q)) continue; boxes.push(q);
+    g.globalAlpha = k < 14 ? .6 : .88; write(name, x - tw / 2, y, C.text); g.globalAlpha = 1;
+  }
+  for (const [x, y, s, r] of near) {
+    if (r < 5) { g.beginPath(); g.arc(x, y, 2.8, 0, 7); g.fillStyle = C.text; g.fill(); g.lineWidth = 1.5; g.strokeStyle = C.edge; g.stroke(); continue }
+    // small station badge: a train front on a light tile
+    box(g, x - r, y - r, 2 * r, 2 * r, r * .5); g.fillStyle = s.key ? '#fff' : '#c4cad8'; g.fill(); g.lineWidth = 1.6; g.strokeStyle = C.edge; g.stroke();
+    const u = r / 9; g.fillStyle = '#26324a'; box(g, x - 4.5 * u, y - 5.5 * u, 9 * u, 9.5 * u, 2.2 * u); g.fill();
+    g.fillStyle = s.key ? '#fff' : '#c4cad8'; g.fillRect(x - 3 * u, y - 3.6 * u, 6 * u, 3.2 * u); g.fillRect(x - 3 * u, y + 1 * u, 1.6 * u, 1.6 * u); g.fillRect(x + 1.4 * u, y + 1 * u, 1.6 * u, 1.6 * u);
+    g.lineWidth = 1.3 * u; g.strokeStyle = '#26324a'; g.beginPath(); g.moveTo(x - 2.6 * u, y + 4.6 * u); g.lineTo(x - 4 * u, y + 6.4 * u); g.moveTo(x + 2.6 * u, y + 4.6 * u); g.lineTo(x + 4 * u, y + 6.4 * u); g.stroke();
+  }
+}
+
+/** A point on the train's route, d units from the start of its current stretch; d may reach into the stretch before or after. */
+function onRoute(t, l, d) {
+  const s = l.seg, part = (q, e) => { const p = along(q, Math.max(0, Math.min(1, e / (q.len || 1)))); return p };
+  if (d < 0) { const q = l.i > 0 && segs.get(t.p[l.i - 1] + '-' + t.p[l.i]); if (q && l.seg !== q && q.len > -d) return part(q, q.len + d); const p = part(s, 0); return [p[0] + Math.cos(p[2]) * d, p[1] + Math.sin(p[2]) * d] }
+  if (d > s.len) { const q = l.i < t.n - 2 && segs.get(t.p[l.i + 1] + '-' + t.p[l.i + 2]), e = d - s.len; if (q && q.len > e) return part(q, e); const p = part(s, 1); return [p[0] + Math.cos(p[2]) * e, p[1] + Math.sin(p[2]) * e] }
+  return part(s, d);
+}
+/** Carriages that follow the bends of the track, led by a streamlined nose. Zoomed out, a train is one smooth capsule. */
+function drawTrain(g, t, l, s, c, me) {
+  const k = view.k, wd = 7 * s, far = s < .8, len = far ? 25 * s : Math.max(38 * s, Math.min(150, .2 * k)), n = far ? 1 : Math.max(3, Math.min(6, Math.round(len / (14 * s)))), cl = len / n, pts = [];
+  for (let i = 0; i <= n; i++) { const p = onRoute(t, l, l.d + (len / 2 - i * cl) / k); pts.push([sx(p[0]), sy(p[1])]) }
+  // each direction keeps to its own side of the line, so trains that meet stay visible
+  const cars = []; for (let i = 0; i < n; i++) { const a = pts[i], b = pts[i + 1], r = far ? l.pos[2] : Math.atan2(a[1] - b[1], a[0] - b[0]); cars.push([(a[0] + b[0]) / 2 + Math.sin(r) * 4.4 * s, (a[1] + b[1]) / 2 - Math.cos(r) * 4.4 * s, r]) }
+  const L = cl - (far ? 0 : 1.1 * s), x0 = -L / 2, x1 = L / 2, h = wd / 2;
+  const shape = (i, o) => {
+    const a = x0 - o, b = x1 + o, q = h + o, r = (i === n - 1 ? 2.6 : 1.3) * s + o * .6; g.beginPath(); g.moveTo(a + r, -q);
+    if (i === 0) { const e = b - wd * .95; g.lineTo(e, -q); g.bezierCurveTo(e + wd * .55, -q, b, -q * .62, b, 0); g.bezierCurveTo(b, q * .62, e + wd * .55, q, e, q) }
+    else { const f = 1.3 * s + o * .6; g.lineTo(b - f, -q); g.quadraticCurveTo(b, -q, b, -q + f); g.lineTo(b, q - f); g.quadraticCurveTo(b, q, b - f, q) }
+    g.lineTo(a + r, q); g.quadraticCurveTo(a, q, a, q - r); g.lineTo(a, -q + r); g.quadraticCurveTo(a, -q, a + r, -q); g.closePath();
+  };
+  const each = f => cars.forEach((q, i) => { g.save(); g.translate(q[0], q[1]); g.rotate(q[2]); f(i); g.restore() });
+  if (me) { g.fillStyle = '#fff'; each(i => { shape(i, 3.2 * s); g.fill() }) }
+  g.fillStyle = C.edge; each(i => { shape(i, far ? 1.3 : 1.5 * s); g.fill() });
+  each(i => {
+    shape(i, 0); g.fillStyle = c; g.fill(); if (far) return;
+    const e = i ? x1 - 1.6 * s : x1 - wd * 1.05;
+    g.fillStyle = 'rgba(255,255,255,.5)'; box(g, x0 + 1.6 * s, -h * .36, e - x0 - 1.6 * s, h * .72, h * .36); g.fill();                     // roof
+    g.fillStyle = 'rgba(13,22,38,.55)'; for (const y of [-h * .82, h * .6]) g.fillRect(x0 + 1.8 * s, y, e - x0 - 2 * s, h * .22);             // window bands
+    if (i === 0) { const w = x1 - wd * .62; g.fillStyle = C.edge; g.beginPath(); g.moveTo(w, -h * .66); g.quadraticCurveTo(w + wd * .36, -h * .5, w + wd * .36, 0); g.quadraticCurveTo(w + wd * .36, h * .5, w, h * .66); g.quadraticCurveTo(w + wd * .13, 0, w, -h * .66); g.fill() }   // windscreen
+  });
+  return cars[n >> 1];
 }
 function draw() {
-  dirty = false;
-  const act = []; for (const [t, off] of around()) { const l = locate(t, time - off); if (l) act.push([t, l, off]) }
-  if (sel) { const l = locate(sel.t, time - sel.off); if (l && follow) { autoFit = false; view.x = l.pos[0]; view.y = l.pos[1]; baseDirty = true } }
-  if (baseDirty) drawBase();
-  cx.setTransform(1, 0, 0, 1, 0, 0); cx.drawImage(base, 0, 0); cx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  hits = []; act.sort((a, b) => a[0].routes.size - b[0].routes.size);
-  for (const [t, l, off] of act) {
-    const on = inRoute(t), me = sel && sel.t === t && sel.off === off, a = l.pos[2], s = (me ? 1.5 : on ? (t.routes.size ? 1.1 : .85) : .6) * Math.max(.6, Math.min(1.15, .4 + view.k / 22));
-    // each direction sits on its own side of the line, so trains that meet stay visible
-    const x = sx(l.pos[0]) + Math.sin(a) * 5 * s, y = sy(l.pos[1]) - Math.cos(a) * 5 * s;
-    if (x < -30 || y < -30 || x > W + 30 || y > H + 30) continue;
-    hits.push([x, y, t, off, on]);
-    cx.save(); cx.translate(x, y); cx.rotate(a); cx.scale(s, s); cx.globalAlpha = on ? 1 : .55;
-    cx.beginPath(); cx.moveTo(-9, -4.5); cx.lineTo(4, -4.5); cx.quadraticCurveTo(10, -4, 11, 0); cx.quadraticCurveTo(10, 4, 4, 4.5); cx.lineTo(-9, 4.5); cx.closePath();
-    cx.lineWidth = 3; cx.strokeStyle = me ? theme.text : theme.panel; cx.stroke(); cx.fillStyle = color(t); cx.fill(); cx.restore();
+  dirty = false; const act = [], now = performance.now();
+  for (const [t, off] of around()) { const l = locate(t, time - off); if (l) act.push([t, l, off]) }
+  if (sel && follow) { const l = locate(sel.t, time - sel.off); if (l) { autoFit = false; view.x = l.pos[0]; view.y = l.pos[1]; clampView() } }
+  if (bv) {
+    const dx = Math.abs(view.x - bv.x) * view.k / W, dy = Math.abs(view.y - bv.y) * view.k / H, lim = (PAD - 1) / 2, z = view.k / bv.k;
+    if (dx > lim || dy > lim || z > 1.9 || z < .8) baseDirty = true;                        // ran out of painted background
+    else if ((z !== 1 || dx > lim * .5 || dy > lim * .5) && now - movedAt > 130) baseDirty = true;
+    else if (z !== 1) dirty = true;
+  }
+  if (baseDirty || !bv) drawBase();
+  const z = view.k / bv.k, w = W * PAD * z, h = H * PAD * z; cx.setTransform(dpr, 0, 0, dpr, 0, 0); cx.fillStyle = C.land; cx.fillRect(0, 0, W, H);
+  cx.drawImage(base, Math.round((W / 2 + (bv.x - view.x) * view.k - w / 2) * dpr) / dpr, Math.round((H / 2 + (bv.y - view.y) * view.k - h / 2) * dpr) / dpr, w, h);
+  hits = []; const me = a => sel && sel.t === a[0] && sel.off === a[2], zs = Math.max(.52, Math.min(1.8, .45 + view.k / 90));
+  act.sort((a, b) => me(a) - me(b) || inRoute(a[0]) - inRoute(b[0]) || a[0].routes.size - b[0].routes.size);
+  for (const a of act) {
+    const [t, l, off] = a, x = sx(l.pos[0]), y = sy(l.pos[1]), on = inRoute(t); if (x < -70 || y < -70 || x > W + 70 || y > H + 70) continue;
+    cx.globalAlpha = on ? 1 : .5; const c = drawTrain(cx, t, l, zs * (me(a) ? 1.25 : on ? (t.routes.size ? 1.12 : 1) : .8), color(t), me(a)); cx.globalAlpha = 1; hits.push([c[0], c[1], t, off, on]);
   }
 }
 
@@ -158,7 +241,7 @@ function legHTML(a, b, title) {
 function listHTML() {
   const legs = routes.filter(r => r.from != null && (route.from == null || r === route));
   return legs.map(r => legHTML(r.from, r.to, fromTo(r.from, r.to)) + legHTML(r.to, r.from, fromTo(r.to, r.from))).join('') +
-    `<p>Positions are calculated from the timetable, so delays and holiday changes are not shown. Timetable: Ministry of Transport, regular week.${D.infoSeen ? ` Train numbers and platforms: rail.co.il, Sunday to Thursday. Platforms can change, so check the station sign.` : ''} Rails: © OpenStreetMap contributors, Overture Maps Foundation. Coastline: Natural Earth.</p>`;
+    `<p>Positions are calculated from the timetable, so delays and holiday changes are not shown. Timetable: Ministry of Transport, regular week.${D.infoSeen ? ` Train numbers and platforms: rail.co.il, Sunday to Thursday. Platforms can change, so check the station sign.` : ''} Map: © OpenStreetMap contributors, Overture Maps Foundation.</p>`;
 }
 function stationHTML() {
   const i = selStation, rows = [], all = around(); for (const t of tripsOn(day + 1)) all.push([t, DAY]);
@@ -169,7 +252,7 @@ function stationHTML() {
 function tripHTML() {
   const { t, off } = sel, s = time - off, keys = new Set(st.filter(x => x.key).map(x => x.i));
   let where = 'Has arrived'; const l = locate(t, s);
-  if (s < t.dep[0]) where = 'Leaves ' + inMin(t.dep[0] - s); else if (l) where = l.stopped ? `At ${esc(nm(t.p[l.i]))}` : `Next stop ${esc(nm(t.p[l.i + 1]))}, ${inMin(t.arr[l.i + 1] - s)}`;
+  if (s < t.dep[0]) where = 'Leaves ' + inMin(t.dep[0] - s); else if (l) where = l.stopped ? `At ${esc(nm(l.stop))}` : `Next stop ${esc(nm(t.p[l.i + 1]))}, ${inMin(t.arr[l.i + 1] - s)}`;
   return `<button class="back" data-back>‹ Back</button> <button class="back" data-follow>${follow ? 'Stop following' : 'Follow on map'}</button><h2>${fromTo(t.p[0], t.p[t.n - 1])}</h2><p>${facts(t.num && 'Train ' + t.num, where)}</p><div style="--c:${colorVar(t)}">` +
     t.p.map((p, i) => `<div class="stop${s >= t.arr[i] ? ' past' : ''}${keys.has(p) ? ' key' : ''}"><span>${hm(i ? t.arr[i] : t.dep[0])}</span><i></i><span>${esc(nm(p))}${t.plat[p] ? `<small>platform ${t.plat[p]}</small>` : ''}</span></div>`).join('') + '</div>';
 }
@@ -207,19 +290,18 @@ function bind() {
   const pts = new Map(); let moved = 0;
   const mid = () => { const a = [...pts.values()]; return a.length > 1 ? [(a[0][0] + a[1][0]) / 2, (a[0][1] + a[1][1]) / 2, Math.hypot(a[0][0] - a[1][0], a[0][1] - a[1][1])] : [a[0][0], a[0][1], 0] };
   const at = e => { const r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top] };
-  const zoom = (x, y, f) => { const k = Math.max(1.5, Math.min(2500, view.k * f)); view.x += (x - W / 2) * (1 / view.k - 1 / k); view.y += (y - H / 2) * (1 / view.k - 1 / k); view.k = k; autoFit = false; touch() };
+  const zoom = (x, y, f) => { const k = Math.max(3.2, Math.min(1400, view.k * f)); view.x += (x - W / 2) * (1 / view.k - 1 / k); view.y += (y - H / 2) * (1 / view.k - 1 / k); view.k = k; autoFit = false; clampView(); nudge() };
   cv.addEventListener('pointerdown', e => { cv.setPointerCapture(e.pointerId); pts.set(e.pointerId, at(e)); moved = pts.size > 1 ? 99 : 0 });
   cv.addEventListener('pointermove', e => {
     if (!pts.has(e.pointerId)) return; const a = mid(); pts.set(e.pointerId, at(e)); const b = mid();
     moved += Math.hypot(b[0] - a[0], b[1] - a[1]); if (moved < 6) return;
-    follow = autoFit = false; view.x -= (b[0] - a[0]) / view.k; view.y -= (b[1] - a[1]) / view.k; if (a[2] && b[2]) zoom(b[0], b[1], b[2] / a[2]); touch();
+    follow = autoFit = false; nudge(); view.x -= (b[0] - a[0]) / view.k; view.y -= (b[1] - a[1]) / view.k; if (a[2] && b[2]) zoom(b[0], b[1], b[2] / a[2]); clampView();
   });
   const up = e => { const p = pts.get(e.pointerId); pts.delete(e.pointerId); if (e.type === 'pointerup' && p && moved < 6 && !pts.size) tap(p[0], p[1]) };
   cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
   cv.addEventListener('wheel', e => { e.preventDefault(); const [x, y] = at(e); zoom(x, y, Math.exp(-e.deltaY * .002)) }, { passive: false });
   for (const g of ['gesturestart', 'dblclick']) document.addEventListener(g, e => e.preventDefault());
   addEventListener('resize', resize); new ResizeObserver(resize).observe(cv);
-  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', readTheme);
 }
 let dragging = false;
 function tap(x, y) {
@@ -263,8 +345,13 @@ async function main() {
     }
     r.segs = [...use].map(k => segs.get(k)); r.path = toPath(r.segs.map(s => s.pts));
   }
-  P = { land: toPath(D.land.map(dec), 1), lakes: toPath(D.lakes.map(dec), 1), tracks: toPath(D.tracks.map(dec)) };
+  P = { tracks: tiles(D.tracks.map(t => [t]), 0, 1e5) };
   route = routes.find(r => r.id === store.get('route')) || routes[0];
-  [day, time] = israelNow(); readTheme(); renderRoutes(); bind(); resize(); fit(); sync(); requestAnimationFrame(tick);
+  [day, time] = israelNow(); renderRoutes(); bind(); resize(); fit(); sync(); requestAnimationFrame(tick);
+  // background map: painted as soon as it is ready, the trains do not wait for it
+  const m = await fetch('data/map.json').then(r => r.json()).catch(() => null); if (!m) return;
+  for (const k of ['sea', 'lakes', 'reserves', 'woods', 'parks', 'towns']) m[k] = tiles(m[k], 1);
+  m.roads = m.roads.map(r => tiles(r.map(l => [l]), 0)); for (const p of m.places) { p[2] = px(p[2]); p[3] = py(p[3]) }
+  M = m; touch();
 }
 main().catch(e => { $('list').innerHTML = `<p>Could not load the timetable. Connect to the internet once, then reload. (${esc(String(e.message || e))})</p>` });

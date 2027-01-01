@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Build data/data.json from the Israeli GTFS feed + OpenStreetMap rails.
 
-  build_data.py GTFS.zip rails.json land.geojson lakes.geojson data/data.json
+  build_data.py GTFS.zip rails.json data/data.json
 
 rails.json comes from fetch_rails.py.
 """
@@ -141,29 +141,7 @@ class heapq:  # noqa
     @staticmethod
     def heappop(q): return _pop(q)[2]
 
-# ---------- land ----------
-BOX = (33.2, 28.9, 36.8, 34.0)
-def clip(ring):
-    for ax, lim, sg in ((0, BOX[0], 1), (0, BOX[2], -1), (1, BOX[1], 1), (1, BOX[3], -1)):
-        out = []; ins = lambda p: (p[ax] - lim) * sg >= 0
-        for p, q in zip(ring, ring[1:] + ring[:1]):
-            if ins(p): out.append(p)
-            if ins(p) != ins(q):
-                t = (lim - p[ax]) / (q[ax] - p[ax]); out.append([p[0] + t*(q[0]-p[0]), p[1] + t*(q[1]-p[1])])
-        ring = out
-        if not ring: break
-    return ring
-def polys(path):
-    res = []
-    for f in json.load(open(path))['features']:
-        g = f['geometry']
-        for poly in ([g['coordinates']] if g['type'] == 'Polygon' else g['coordinates']):
-            for ring in poly:
-                r = clip([p[:2] for p in ring[:-1]])
-                if len(r) > 2: res.append(enc(simplify(r + r[:1], 60)))
-    return res
-
-def main(gtfs, rails, land, lakes, out):
+def main(gtfs, rails, out):
     trips, st, stops, svc, en = load_gtfs(gtfs)
     R = Rails(json.load(open(rails)))
     # several stop_ids (platforms) can share one station name
@@ -197,7 +175,7 @@ def main(gtfs, rails, land, lakes, out):
         elif cost > 1.8 * direct + 2000: bad.append((names[a], names[b], f'{cost/1000:.1f}km vs {direct/1000:.1f}km direct'))
         geo.append([a, b, enc(simplify(path, 4))])
     data = dict(built=dt.date.today().isoformat(), start=d0.isoformat(), days=n, stations=stations, segs=geo,
-                tracks=[enc(simplify(g, 6)) for g in R.draw], land=polys(land), lakes=polys(lakes),
+                tracks=[enc(simplify(g, 6)) for g in R.draw],
                 patterns=[list(p) for p in pats], cals=list(cals), trips=T)
     json.dump(data, open(out, 'w'), ensure_ascii=False, separators=(',', ':'))
     print(f'{len(stations)} stations, {len(T)} trips, {len(pats)} patterns, {len(geo)} segments, {d0}..{d1}')
