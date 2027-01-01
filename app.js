@@ -4,35 +4,30 @@ const DAY = 86400, SPEEDS = [1, 10, 30, 60, 300];
 const store = { get(k) { try { return localStorage.getItem(k) } catch { return null } }, set(k, v) { try { localStorage.setItem(k, v) } catch {} } };
 let D, st, segs = new Map(), trips, routes, route, lang = store.get('lang') || 'en';
 let autoFit = true, live = true, playing = false, speed = +store.get('speed') || 60;
-let day, time;              // viewed service date (yyyy-mm-dd) and seconds since its midnight
+let day, time;              // viewed weekday (0 = Sunday) and seconds since its midnight
 let sel = null, selStation = null, dayCache = {}, theme = {};
 
-// ---- dates (always Israel time, whatever the iPad's own time zone is) ----
+// ---- time (always Israel time, whatever the iPad's own time zone is) ----
 const fmt = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jerusalem', hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' });
 function israelNow() {
   const p = {}, n = new Date(); for (const x of fmt.formatToParts(n)) p[x.type] = x.value;
-  return [`${p.year}-${p.month}-${p.day}`, +p.hour * 3600 + +p.minute * 60 + +p.second + n.getMilliseconds() / 1000];
+  return [new Date(`${p.year}-${p.month}-${p.day}T00:00:00Z`).getUTCDay(), +p.hour * 3600 + +p.minute * 60 + +p.second + n.getMilliseconds() / 1000];
 }
-const dnum = s => Date.parse(s + 'T00:00:00Z') / 864e5;
-const dstr = n => new Date(n * 864e5).toISOString().slice(0, 10);
 const hm = t => { t = Math.floor(((t % DAY) + DAY) % DAY / 60); return String(t / 60 | 0).padStart(2, '0') + ':' + String(t % 60).padStart(2, '0') };
 const nm = i => D.stations[i][lang === 'he' ? 0 : 1];
 const esc = s => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
-// Outside the downloaded timetable, reuse the nearest week that is in it.
-function feedDay(n) {
-  const s = dnum(D.start), e = s + D.days - 1; let shifted = false;
-  while (n > e) { n -= 7; shifted = true }
-  while (n < s) { n += 7; shifted = true }
-  return [n - s, shifted];
-}
-function tripsOn(n) {
-  const [i] = feedDay(n);
-  return dayCache[i] ||= trips.filter(t => D.cals[t.cal][i] === '1');
+// The timetable is a regular week: each weekday is taken from its last date in the saved feed.
+const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const wrap = d => (d + 7) % 7;
+function tripsOn(d) {
+  d = wrap(d); if (dayCache[d]) return dayCache[d];
+  const last = D.days - 1, i = last - wrap(new Date(Date.parse(D.start + 'T00:00:00Z') + last * 864e5).getUTCDay() - d);
+  return dayCache[d] = trips.filter(t => D.cals[t.cal][i] === '1');
 }
 /** Trains around the viewed time, with their clock offset. Yesterday's list covers trains running past midnight. */
 function around() {
-  const n = dnum(day), out = [];
+  const n = day, out = [];
   for (const t of tripsOn(n - 1)) if (t.end >= DAY) out.push([t, -DAY]);
   for (const t of tripsOn(n)) out.push([t, 0]);
   return out;
@@ -138,13 +133,9 @@ let lastPanel = '', follow = false;
 function setHTML(h) { if (h === lastPanel) return; lastPanel = h; $('list').innerHTML = h }
 function panel() {
   $('clock').innerHTML = hm(time) + `<small>:${String(Math.floor(time) % 60).padStart(2, '0')}</small>`;
-  const dt = new Date(day + 'T12:00:00Z').toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
-  $('when').textContent = dt + (live ? ', now' : '');
-  const shifted = feedDay(dnum(day))[1];
-  $('note').hidden = !shifted;
-  if (shifted) $('note').textContent = `This date is outside the saved timetable (${D.start} to ${dstr(dnum(D.start) + D.days - 1)}). Showing the same weekday from the nearest saved week.`;
+  $('when').textContent = DAYS[day] + (live ? ', now' : '');
   if (document.activeElement !== $('slider') || !dragging) $('slider').value = time;
-  if ($('date').value !== day) $('date').value = day;
+  document.querySelectorAll('#days button').forEach((b, i) => b.setAttribute('aria-pressed', i === day));
   setHTML(sel ? tripHTML() : selStation != null ? stationHTML() : listHTML());
 }
 const fromTo = (a, b) => lang === 'he' ? `<bdi dir="rtl">${esc(nm(a))} ← ${esc(nm(b))}</bdi>` : `${esc(nm(a))} to ${esc(nm(b))}`;
@@ -154,7 +145,7 @@ const facts = (...a) => a.filter(Boolean).join(' · ');
 const row = (t, off, main, sub, tag) => `<button class="row" style="--c:${colorVar(t)}" data-t="${t.id}" data-o="${off}"><b>${main}</b><span>${sub}</span><em>${tag}</em></button>`;
 function legHTML(a, b, title) {
   const rows = [], next = [];
-  const all = around(); for (const t of tripsOn(dnum(day) + 1)) all.push([t, DAY]);
+  const all = around(); for (const t of tripsOn(day + 1)) all.push([t, DAY]);
   for (const [t, off] of all) {
     const i = t.p.indexOf(a), j = t.p.indexOf(b); if (i < 0 || j <= i) continue;
     const d = t.dep[i] + off, r = t.arr[j] + off;
@@ -167,10 +158,10 @@ function legHTML(a, b, title) {
 function listHTML() {
   const legs = routes.filter(r => r.from != null && (route.from == null || r === route));
   return legs.map(r => legHTML(r.from, r.to, fromTo(r.from, r.to)) + legHTML(r.to, r.from, fromTo(r.to, r.from))).join('') +
-    `<p>Positions are calculated from the timetable, so delays are not shown. Timetable: Ministry of Transport, saved ${D.built}.${D.infoSeen ? ` Train numbers and platforms: rail.co.il, as listed on ${D.infoSeen}. Platforms can change, so check the station sign.` : ''} Rails: © OpenStreetMap contributors, Overture Maps Foundation. Coastline: Natural Earth.</p>`;
+    `<p>Positions are calculated from the timetable, so delays and holiday changes are not shown. Timetable: Ministry of Transport, regular week.${D.infoSeen ? ` Train numbers and platforms: rail.co.il, Sunday to Thursday. Platforms can change, so check the station sign.` : ''} Rails: © OpenStreetMap contributors, Overture Maps Foundation. Coastline: Natural Earth.</p>`;
 }
 function stationHTML() {
-  const i = selStation, rows = [], all = around(); for (const t of tripsOn(dnum(day) + 1)) all.push([t, DAY]);
+  const i = selStation, rows = [], all = around(); for (const t of tripsOn(day + 1)) all.push([t, DAY]);
   for (const [t, off] of all) { const k = t.p.indexOf(i); if (k < 0 || k === t.n - 1) continue; const d = t.dep[k] + off; if (d >= time) rows.push([d, row(t, off, hm(d), facts('to ' + esc(nm(t.p[t.n - 1])), t.num && 'train ' + t.num, platform(t, i)), inMin(d - time))]) }
   rows.sort((a, b) => a[0] - b[0]);
   return `<button class="back" data-back>‹ Back</button><h2>Next from ${esc(nm(i))}</h2>` + (rows.slice(0, 14).map(r => r[1]).join('') || '<p>No departures in the next day.</p>');
@@ -208,7 +199,7 @@ function bind() {
   $('speed').onclick = () => { speed = SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length]; store.set('speed', speed); sync() };
   S.addEventListener('pointerdown', () => { dragging = true }); for (const e of ['pointerup', 'pointercancel', 'change']) S.addEventListener(e, () => { dragging = false });
   S.oninput = () => { live = false; time = +S.value; sync() };
-  $('date').onchange = e => { if (e.target.value) { live = false; day = e.target.value; sel = null } sync() };
+  $('days').onclick = e => { const b = e.target.closest('button'); if (!b) return; live = false; day = +b.dataset.d; sel = null; sync() };
   $('routes').onclick = e => { const b = e.target.closest('button'); if (!b) return; route = routes.find(r => r.id === b.dataset.r); store.set('route', route.id); sel = selStation = null; follow = false; fit(); sync() };
   $('fit').onclick = () => { follow = false; fit(); panel() };
   $('lang').onclick = () => { lang = lang === 'he' ? 'en' : 'he'; store.set('lang', lang); renderRoutes(); touch(); sync() };
@@ -244,7 +235,7 @@ let last = performance.now(), lastDraw = 0, lastSec = -1;
 function tick(now) {
   const el = Math.min(1, (now - last) / 1000); last = now;
   if (live) [day, time] = israelNow();
-  else if (playing) { time += el * speed; while (time >= DAY) { time -= DAY; day = dstr(dnum(day) + 1) } }
+  else if (playing) { time += el * speed; while (time >= DAY) { time -= DAY; day = wrap(day + 1) } }
   const gap = live || speed === 1 ? 200 : 0;       // real-time motion is slow: save battery
   if (dirty || ((live || playing) && now - lastDraw >= gap)) { lastDraw = now; draw() }
   const s = Math.floor(speed > 1 && playing ? now / 200 : time); if (s !== lastSec && (live || playing)) { lastSec = s; panel() }

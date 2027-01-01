@@ -23,8 +23,8 @@
     <div id="clock">--:--</div>
     <div id="when"></div>
   </header>
+  <div id="days" role="group" aria-label="Weekday"><button data-d="0" aria-label="Sunday">Sun</button><button data-d="1" aria-label="Monday">Mon</button><button data-d="2" aria-label="Tuesday">Tue</button><button data-d="3" aria-label="Wednesday">Wed</button><button data-d="4" aria-label="Thursday">Thu</button><button data-d="5" aria-label="Friday">Fri</button><button data-d="6" aria-label="Saturday">Sat</button></div>
   <div class="seg" id="routes" role="group" aria-label="Route"></div>
-  <div id="note" hidden></div>
   <div id="list"></div>
 </aside>
 
@@ -38,7 +38,6 @@
   <button id="play" aria-label="Play"></button>
   <button id="speed" aria-label="Playback speed"></button>
   <input id="slider" type="range" min="0" max="86399" step="30" aria-label="Time of day">
-  <input id="date" type="date" aria-label="Date">
 </footer>
 <script src="app.js"></script>
 </body>

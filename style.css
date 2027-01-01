@@ -23,7 +23,9 @@ body{display:grid;grid-template:"p m" 1fr "p b" auto / 350px 1fr}
 .seg button{display:flex;align-items:center;gap:10px;text-align:left;background:none;box-shadow:inset 0 0 0 1px var(--line)}
 .seg button i{width:12px;height:12px;border-radius:50%;background:var(--c);flex:none}
 .seg button[aria-pressed=true]{background:var(--accent);color:var(--on);box-shadow:none}
-#note{margin:0 14px 12px;padding:10px 12px;border-radius:10px;background:var(--btn);font-size:14px}
+#days{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;padding:0 14px 12px}
+#days button{min-width:0;padding:0;font-size:14px}
+#days button[aria-pressed=true]{background:var(--accent);color:var(--on)}
 #list{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
 #list h2{font-size:14px;font-weight:600;color:var(--dim);margin:16px 18px 4px}
 #list p{margin:12px 18px;color:var(--dim)}
@@ -47,8 +49,7 @@ svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
 #now[aria-pressed=true]{background:var(--accent);color:var(--on)}
 #speed{min-width:68px;font-variant-numeric:tabular-nums}
 #slider{flex:1;min-width:60px;height:44px;margin:0;accent-color:var(--b)}
-#date{background:var(--btn);border:0;border-radius:10px;height:44px;padding:0 10px;min-width:0}
-@media(max-width:1000px){#bar{flex-wrap:wrap}#slider{order:9;flex-basis:100%}#date{margin-left:auto}}
+@media(max-width:1000px){#bar{flex-wrap:wrap}#slider{order:9;flex-basis:100%}}
 @media(max-width:760px){
  body{grid-template:"m" 1fr "b" auto "p" 42% / 100%}
  #panel{border-right:0;border-top:1px solid var(--line);padding-top:12px}

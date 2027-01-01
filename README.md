@@ -6,7 +6,7 @@ The app makes no API calls. Everything it shows is in `data/data.json`.
 
 ## Refreshing the timetable
 
-The saved timetable covers 31 December 2026 to 30 January 2027. After that the app reuses the nearest saved week and says so.
+The app shows a regular week, Sunday to Saturday, taken from the January 2027 timetable. Refresh it when Israel Railways changes its timetable.
 
 1. Download `israel-public-transportation.zip` from https://gtfs.mot.gov.il/gtfsfiles/
 2. Download `ne_10m_land.geojson` and `ne_10m_lakes.geojson` from https://github.com/nvkelso/natural-earth-vector/tree/master/geojson
@@ -25,6 +25,6 @@ The saved timetable covers 31 December 2026 to 30 January 2027. After that the a
 ## Data sources
 
 - Timetable: Israel Ministry of Transport GTFS
-- Train numbers and platforms: rail.co.il, as listed on 29 November 2026
+- Train numbers and platforms: rail.co.il, Sunday to Thursday
 - Rails: © OpenStreetMap contributors (ODbL), via Overture Maps Foundation
 - Coastline and lakes: Natural Earth
