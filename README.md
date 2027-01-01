@@ -18,6 +18,7 @@ The app shows a regular week, Sunday to Saturday, taken from the January 2027 ti
 3. Put the train numbers and platforms back:
 
        python3 tools/add_train_info.py data/data.json tools/train_info.json
+       python3 tools/add_week_info.py data/data.json tools/train_week.json
 
    To update those too, add newly scraped `rail_trips_*.json` files to the end of that command.
 

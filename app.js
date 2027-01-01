@@ -229,7 +229,8 @@ function panel() {
 }
 const fromTo = (a, b) => lang === 'he' ? `<bdi dir="rtl">${esc(nm(a))} ← ${esc(nm(b))}</bdi>` : `${esc(nm(a))} to ${esc(nm(b))}`;
 const inMin = s => { const m = Math.floor(s / 60); return m < 1 ? 'now' : m < 60 ? `in ${m} min` : `in ${m / 60 | 0} h ${m % 60} min` };
-const platform = (t, s) => t.plat[s] ? `platform ${t.plat[s]}` : '';
+const platNo = (t, s, off) => t.by?.[wrap(day + off / DAY)]?.[s] || t.plat[s];          // some platforms differ per weekday
+const platform = (t, s, off) => { const p = platNo(t, s, off); return p ? 'platform ' + p : '' };
 const facts = (...a) => a.filter(Boolean).join(' · ');
 const row = (t, off, main, sub, tag, gone) => `<button class="row${gone ? ' gone' : ''}" style="--c:${colorVar(t)}" data-t="${t.id}" data-o="${off}"><b>${main}</b><span>${sub}</span><em>${tag}</em></button>`;
 /** Direct trains between two stations: [leaves, arrives, train, its offset]. */
@@ -240,7 +241,7 @@ function rides(all, a, b) {
 let wholeDay = false;                     // list every train of the viewed day, not just the next ones
 function dayHTML(a, b, title) {
   const l = rides(around(), a, b).filter(x => x[0] >= 0 && x[0] < DAY).sort((x, y) => x[0] - y[0]);
-  return `<h2>${title}: ${l.length} trains on ${DAYS[day]}</h2>` + l.map(([d, r, t, off]) => row(t, off, `${hm(d)} – ${hm(r)}`, facts(Math.round((r - d) / 60) + ' min', t.num && 'train ' + t.num, platform(t, a)), d > time ? inMin(d - time) : r > time ? 'on the way' : 'left', r <= time)).join('');
+  return `<h2>${title}: ${l.length} trains on ${DAYS[day]}</h2>` + l.map(([d, r, t, off]) => row(t, off, `${hm(d)} – ${hm(r)}`, facts(Math.round((r - d) / 60) + ' min', t.num && 'train ' + t.num, platform(t, a, off)), d > time ? inMin(d - time) : r > time ? 'on the way' : 'left', r <= time)).join('');
 }
 function legHTML(a, b, title, count = 4) {
   if (wholeDay && route.from != null) return dayHTML(a, b, title);
@@ -248,7 +249,7 @@ function legHTML(a, b, title, count = 4) {
   const all = around(); for (const t of tripsOn(day + 1)) all.push([t, DAY]);
   for (const [d, r, t, off] of rides(all, a, b)) {
     if (r <= time) continue; const going = d <= time;
-    (going ? rows : next).push([d, row(t, off, `${hm(d)} – ${hm(r)}`, facts(Math.round((r - d) / 60) + ' min', t.num && 'train ' + t.num, platform(t, a)), going ? 'on the way' : inMin(d - time))]);
+    (going ? rows : next).push([d, row(t, off, `${hm(d)} – ${hm(r)}`, facts(Math.round((r - d) / 60) + ' min', t.num && 'train ' + t.num, platform(t, a, off)), going ? 'on the way' : inMin(d - time))]);
   }
   next.sort((x, y) => x[0] - y[0]); rows.sort((x, y) => x[0] - y[0]);
   return `<h2>${title}</h2>` + (rows.concat(next.slice(0, count)).map(x => x[1]).join('') || '<p>No trains in the next day.</p>');
@@ -257,11 +258,11 @@ function listHTML() {
   const legs = routes.filter(r => r.from != null && ((route.from == null ? !r.small : r === route)));
   const d = route.from == null ? 0 : dir, n = d ? 12 : 4;
   return (route.from == null ? '' : `<button class="back" data-whole>${wholeDay ? 'Show only the next trains' : 'Show the whole day'}</button>`) + legs.map(r => (d >= 0 ? legHTML(r.from, r.to, fromTo(r.from, r.to), n) : '') + (d <= 0 ? legHTML(r.to, r.from, fromTo(r.to, r.from), n) : '')).join('') +
-    `<p>Positions are calculated from the timetable, so delays and holiday changes are not shown. Timetable: Ministry of Transport, regular week.${D.infoSeen ? ` Train numbers and platforms: rail.co.il, Sunday to Thursday. Platforms can change, so check the station sign.` : ''} Map: © OpenStreetMap contributors, Overture Maps Foundation.</p>`;
+    `<p>Positions are calculated from the timetable, so delays and holiday changes are not shown. Timetable: Ministry of Transport, regular week.${D.infoSeen ? ` Train numbers and platforms: rail.co.il, week of 3 January 2027. Platforms can change, so check the station sign.` : ''} Map: © OpenStreetMap contributors, Overture Maps Foundation.</p>`;
 }
 function stationHTML() {
   const i = selStation, rows = [], all = around(); for (const t of tripsOn(day + 1)) all.push([t, DAY]);
-  for (const [t, off] of all) { const k = t.p.indexOf(i); if (k < 0 || k === t.n - 1) continue; const d = t.dep[k] + off; if (d >= time) rows.push([d, row(t, off, hm(d), facts('to ' + esc(nm(t.p[t.n - 1])), t.num && 'train ' + t.num, platform(t, i)), inMin(d - time))]) }
+  for (const [t, off] of all) { const k = t.p.indexOf(i); if (k < 0 || k === t.n - 1) continue; const d = t.dep[k] + off; if (d >= time) rows.push([d, row(t, off, hm(d), facts('to ' + esc(nm(t.p[t.n - 1])), t.num && 'train ' + t.num, platform(t, i, off)), inMin(d - time))]) }
   rows.sort((a, b) => a[0] - b[0]);
   return `<button class="back" data-back>‹ Back</button><h2>Next from ${esc(nm(i))}</h2>` + (rows.slice(0, 14).map(r => r[1]).join('') || '<p>No departures in the next day.</p>');
 }
@@ -270,7 +271,7 @@ function tripHTML() {
   let where = 'Has arrived'; const l = locate(t, s);
   if (s < t.dep[0]) where = 'Leaves ' + inMin(t.dep[0] - s); else if (l) where = l.stopped ? `At ${esc(nm(l.stop))}` : `Next stop ${esc(nm(t.p[l.i + 1]))}, ${inMin(t.arr[l.i + 1] - s)}`;
   return `<button class="back" data-back>‹ Back</button> <button class="back" data-follow>${follow ? 'Stop following' : 'Follow on map'}</button><h2>${fromTo(t.p[0], t.p[t.n - 1])}</h2><p>${facts(t.num && 'Train ' + t.num, where)}</p><div style="--c:${colorVar(t)}">` +
-    t.p.map((p, i) => `<div class="stop${s >= t.arr[i] ? ' past' : ''}${keys.has(p) ? ' key' : ''}"><span>${hm(i ? t.arr[i] : t.dep[0])}</span><i></i><span>${esc(nm(p))}${t.plat[p] ? `<small>platform ${t.plat[p]}</small>` : ''}</span></div>`).join('') + '</div>';
+    t.p.map((p, i) => `<div class="stop${s >= t.arr[i] ? ' past' : ''}${keys.has(p) ? ' key' : ''}"><span>${hm(i ? t.arr[i] : t.dep[0])}</span><i></i><span>${esc(nm(p))}${platNo(t, p, off) ? `<small>platform ${platNo(t, p, off)}</small>` : ''}</span></div>`).join('') + '</div>';
 }
 $('list').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
@@ -368,8 +369,8 @@ async function main() {
   for (const [a, b, g] of D.segs) segs.set(a + '-' + b, mkSeg(dec(g)));
   trips = D.trips.map(([p, cal, base, tt], id) => {
     const arr = [], dep = []; let t = base; for (let i = 0; i < tt.length; i += 2) { t += tt[i]; arr.push(t); t += tt[i + 1]; dep.push(t) }
-    const [num = '', plat = {}] = D.info?.[id] || [];
-    return { id, num, plat, p: D.patterns[p], n: arr.length, cal, arr, dep, end: arr[arr.length - 1], routes: new Set(), way: {} };
+    const [num = '', plat = {}, by] = D.info?.[id] || [];
+    return { id, num, plat, by, p: D.patterns[p], n: arr.length, cal, arr, dep, end: arr[arr.length - 1], routes: new Set(), way: {} };
   });
   const find = re => { const i = D.stations.findIndex(s => re.test(s[0])); if (i < 0) throw Error('Station missing: ' + re); return i };
   const net = find(/נתיבות/), sha = find(/השלום/), jer = find(/ירושלים.*נבון/);
