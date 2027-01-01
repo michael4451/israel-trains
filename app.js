@@ -149,6 +149,8 @@ function panel() {
 }
 const fromTo = (a, b) => lang === 'he' ? `<bdi dir="rtl">${esc(nm(a))} ← ${esc(nm(b))}</bdi>` : `${esc(nm(a))} to ${esc(nm(b))}`;
 const inMin = s => { const m = Math.floor(s / 60); return m < 1 ? 'now' : m < 60 ? `in ${m} min` : `in ${m / 60 | 0} h ${m % 60} min` };
+const platform = (t, s) => t.plat[s] ? `platform ${t.plat[s]}` : '';
+const facts = (...a) => a.filter(Boolean).join(' · ');
 const row = (t, off, main, sub, tag) => `<button class="row" style="--c:${colorVar(t)}" data-t="${t.id}" data-o="${off}"><b>${main}</b><span>${sub}</span><em>${tag}</em></button>`;
 function legHTML(a, b, title) {
   const rows = [], next = [];
@@ -156,8 +158,8 @@ function legHTML(a, b, title) {
   for (const [t, off] of all) {
     const i = t.p.indexOf(a), j = t.p.indexOf(b); if (i < 0 || j <= i) continue;
     const d = t.dep[i] + off, r = t.arr[j] + off;
-    if (d <= time && r > time) rows.push([d, row(t, off, `${hm(d)} – ${hm(r)}`, `${Math.round((r - d) / 60)} min`, 'on the way')]);
-    else if (d > time) next.push([d, row(t, off, `${hm(d)} – ${hm(r)}`, `${Math.round((r - d) / 60)} min`, inMin(d - time))]);
+    if (d <= time && r > time) rows.push([d, row(t, off, `${hm(d)} – ${hm(r)}`, facts(Math.round((r - d) / 60) + ' min', t.num && 'train ' + t.num, platform(t, a)), 'on the way')]);
+    else if (d > time) next.push([d, row(t, off, `${hm(d)} – ${hm(r)}`, facts(Math.round((r - d) / 60) + ' min', t.num && 'train ' + t.num, platform(t, a)), inMin(d - time))]);
   }
   next.sort((x, y) => x[0] - y[0]); rows.sort((x, y) => x[0] - y[0]);
   return `<h2>${title}</h2>` + (rows.concat(next.slice(0, 4)).map(x => x[1]).join('') || '<p>No direct trains in the next day.</p>');
@@ -165,11 +167,11 @@ function legHTML(a, b, title) {
 function listHTML() {
   const legs = routes.filter(r => r.from != null && (route.from == null || r === route));
   return legs.map(r => legHTML(r.from, r.to, fromTo(r.from, r.to)) + legHTML(r.to, r.from, fromTo(r.to, r.from))).join('') +
-    `<p>Positions are calculated from the timetable, so delays are not shown. Timetable: Ministry of Transport, saved ${D.built}. Rails: © OpenStreetMap contributors, Overture Maps Foundation. Coastline: Natural Earth.</p>`;
+    `<p>Positions are calculated from the timetable, so delays are not shown. Timetable: Ministry of Transport, saved ${D.built}.${D.infoSeen ? ` Train numbers and platforms: rail.co.il, as listed on ${D.infoSeen}. Platforms can change, so check the station sign.` : ''} Rails: © OpenStreetMap contributors, Overture Maps Foundation. Coastline: Natural Earth.</p>`;
 }
 function stationHTML() {
   const i = selStation, rows = [], all = around(); for (const t of tripsOn(dnum(day) + 1)) all.push([t, DAY]);
-  for (const [t, off] of all) { const k = t.p.indexOf(i); if (k < 0 || k === t.n - 1) continue; const d = t.dep[k] + off; if (d >= time) rows.push([d, row(t, off, hm(d), 'to ' + esc(nm(t.p[t.n - 1])), inMin(d - time))]) }
+  for (const [t, off] of all) { const k = t.p.indexOf(i); if (k < 0 || k === t.n - 1) continue; const d = t.dep[k] + off; if (d >= time) rows.push([d, row(t, off, hm(d), facts('to ' + esc(nm(t.p[t.n - 1])), t.num && 'train ' + t.num, platform(t, i)), inMin(d - time))]) }
   rows.sort((a, b) => a[0] - b[0]);
   return `<button class="back" data-back>‹ Back</button><h2>Next from ${esc(nm(i))}</h2>` + (rows.slice(0, 14).map(r => r[1]).join('') || '<p>No departures in the next day.</p>');
 }
@@ -177,8 +179,8 @@ function tripHTML() {
   const { t, off } = sel, s = time - off, keys = new Set(st.filter(x => x.key).map(x => x.i));
   let where = 'Has arrived'; const l = locate(t, s);
   if (s < t.dep[0]) where = 'Leaves ' + inMin(t.dep[0] - s); else if (l) where = l.stopped ? `At ${esc(nm(t.p[l.i]))}` : `Next stop ${esc(nm(t.p[l.i + 1]))}, ${inMin(t.arr[l.i + 1] - s)}`;
-  return `<button class="back" data-back>‹ Back</button> <button class="back" data-follow>${follow ? 'Stop following' : 'Follow on map'}</button><h2>${fromTo(t.p[0], t.p[t.n - 1])}</h2><p>${where}</p><div style="--c:${colorVar(t)}">` +
-    t.p.map((p, i) => `<div class="stop${s >= t.arr[i] ? ' past' : ''}${keys.has(p) ? ' key' : ''}"><span>${hm(i ? t.arr[i] : t.dep[0])}</span><i></i><span>${esc(nm(p))}</span></div>`).join('') + '</div>';
+  return `<button class="back" data-back>‹ Back</button> <button class="back" data-follow>${follow ? 'Stop following' : 'Follow on map'}</button><h2>${fromTo(t.p[0], t.p[t.n - 1])}</h2><p>${facts(t.num && 'Train ' + t.num, where)}</p><div style="--c:${colorVar(t)}">` +
+    t.p.map((p, i) => `<div class="stop${s >= t.arr[i] ? ' past' : ''}${keys.has(p) ? ' key' : ''}"><span>${hm(i ? t.arr[i] : t.dep[0])}</span><i></i><span>${esc(nm(p))}${t.plat[p] ? `<small>platform ${t.plat[p]}</small>` : ''}</span></div>`).join('') + '</div>';
 }
 $('list').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
@@ -254,7 +256,8 @@ async function main() {
   for (const [a, b, g] of D.segs) segs.set(a + '-' + b, mkSeg(dec(g)));
   trips = D.trips.map(([p, cal, base, tt], id) => {
     const arr = [], dep = []; let t = base; for (let i = 0; i < tt.length; i += 2) { t += tt[i]; arr.push(t); t += tt[i + 1]; dep.push(t) }
-    return { id, p: D.patterns[p], n: arr.length, cal, arr, dep, end: arr[arr.length - 1], routes: new Set() };
+    const [num = '', plat = {}] = D.info?.[id] || [];
+    return { id, num, plat, p: D.patterns[p], n: arr.length, cal, arr, dep, end: arr[arr.length - 1], routes: new Set() };
   });
   const find = re => { const i = D.stations.findIndex(s => re.test(s[0])); if (i < 0) throw Error('Station missing: ' + re); return i };
   const net = find(/נתיבות/), sha = find(/השלום/), jer = find(/ירושלים.*נבון/);

@@ -16,8 +16,15 @@ The saved timetable covers 31 December 2026 to 30 January 2027. After that the a
        python3 tools/fetch_rails.py rails.json
        python3 tools/build_data.py israel-public-transportation.zip rails.json ne_10m_land.geojson ne_10m_lakes.geojson data/data.json
 
+4. Put the train numbers and platforms back:
+
+       python3 tools/add_train_info.py data/data.json tools/train_info.json
+
+   To update those too, add newly scraped `rail_trips_*.json` files to the end of that command.
+
 ## Data sources
 
 - Timetable: Israel Ministry of Transport GTFS
+- Train numbers and platforms: rail.co.il, as listed on 29 November 2026
 - Rails: © OpenStreetMap contributors (ODbL), via Overture Maps Foundation
 - Coastline and lakes: Natural Earth
