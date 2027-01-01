@@ -231,13 +231,19 @@ const fromTo = (a, b) => lang === 'he' ? `<bdi dir="rtl">${esc(nm(a))} ← ${esc
 const inMin = s => { const m = Math.floor(s / 60); return m < 1 ? 'now' : m < 60 ? `in ${m} min` : `in ${m / 60 | 0} h ${m % 60} min` };
 const platform = (t, s) => t.plat[s] ? `platform ${t.plat[s]}` : '';
 const facts = (...a) => a.filter(Boolean).join(' · ');
-const row = (t, off, main, sub, tag) => `<button class="row" style="--c:${colorVar(t)}" data-t="${t.id}" data-o="${off}"><b>${main}</b><span>${sub}</span><em>${tag}</em></button>`;
+const row = (t, off, main, sub, tag, gone) => `<button class="row${gone ? ' gone' : ''}" style="--c:${colorVar(t)}" data-t="${t.id}" data-o="${off}"><b>${main}</b><span>${sub}</span><em>${tag}</em></button>`;
 /** Direct trains between two stations: [leaves, arrives, train, its offset]. */
 function rides(all, a, b) {
   const out = []; for (const [t, off] of all) { const i = t.p.indexOf(a), j = t.p.indexOf(b); if (i >= 0 && j > i) out.push([t.dep[i] + off, t.arr[j] + off, t, off]) }
   return out;
 }
+let wholeDay = false;                     // list every train of the viewed day, not just the next ones
+function dayHTML(a, b, title) {
+  const l = rides(around(), a, b).filter(x => x[0] >= 0 && x[0] < DAY).sort((x, y) => x[0] - y[0]);
+  return `<h2>${title}: ${l.length} trains on ${DAYS[day]}</h2>` + l.map(([d, r, t, off]) => row(t, off, `${hm(d)} – ${hm(r)}`, facts(Math.round((r - d) / 60) + ' min', t.num && 'train ' + t.num, platform(t, a)), d > time ? inMin(d - time) : r > time ? 'on the way' : 'left', r <= time)).join('');
+}
 function legHTML(a, b, title, count = 4) {
+  if (wholeDay && route.from != null) return dayHTML(a, b, title);
   const rows = [], next = [];
   const all = around(); for (const t of tripsOn(day + 1)) all.push([t, DAY]);
   for (const [d, r, t, off] of rides(all, a, b)) {
@@ -250,7 +256,7 @@ function legHTML(a, b, title, count = 4) {
 function listHTML() {
   const legs = routes.filter(r => r.from != null && ((route.from == null ? !r.small : r === route)));
   const d = route.from == null ? 0 : dir, n = d ? 12 : 4;
-  return legs.map(r => (d >= 0 ? legHTML(r.from, r.to, fromTo(r.from, r.to), n) : '') + (d <= 0 ? legHTML(r.to, r.from, fromTo(r.to, r.from), n) : '')).join('') +
+  return (route.from == null ? '' : `<button class="back" data-whole>${wholeDay ? 'Show only the next trains' : 'Show the whole day'}</button>`) + legs.map(r => (d >= 0 ? legHTML(r.from, r.to, fromTo(r.from, r.to), n) : '') + (d <= 0 ? legHTML(r.to, r.from, fromTo(r.to, r.from), n) : '')).join('') +
     `<p>Positions are calculated from the timetable, so delays and holiday changes are not shown. Timetable: Ministry of Transport, regular week.${D.infoSeen ? ` Train numbers and platforms: rail.co.il, Sunday to Thursday. Platforms can change, so check the station sign.` : ''} Map: © OpenStreetMap contributors, Overture Maps Foundation.</p>`;
 }
 function stationHTML() {
@@ -268,6 +274,7 @@ function tripHTML() {
 }
 $('list').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
+  if ('whole' in b.dataset) { wholeDay = !wholeDay; $('list').scrollTop = 0; panel(); if (wholeDay) { const r = $('list').querySelector('.row:not(.gone)'); if (r) $('list').scrollTop += r.getBoundingClientRect().top - $('list').getBoundingClientRect().top - 60 } return }
   if ('back' in b.dataset) { sel = selStation = null; follow = false }
   else if ('follow' in b.dataset) { follow = !follow; if (follow) view.k = Math.max(view.k, 40) }
   else { sel = { t: trips[b.dataset.t], off: +b.dataset.o }; follow = false; $('list').scrollTop = 0 }
@@ -286,12 +293,12 @@ function sync() {
 }
 // short names, so the buttons stay small
 const SHORT = [[/נתיבות/, 'נתיבות', 'Netivot'], [/השלום/, 'השלום', 'HaShalom'], [/ירושלים/, 'ירושלים', 'Jerusalem'], [/באר שבע/, 'באר שבע', "Be'er Sheva"],
-  [/מודיעין/, 'מודיעין', "Modi'in"], [/נתב/, 'נתב״ג', 'Airport']];
+  [/מודיעין/, 'מודיעין', "Modi'in"], [/נתב/, 'נתב״ג', 'Airport'], [/תל אביב מרכז/, 'סבידור', 'Savidor']];
 const short = i => SHORT.find(s => s[0].test(D.stations[i][0]))[lang === 'he' ? 1 : 2];
 const city = i => /השלום/.test(D.stations[i][0]) ? (lang === 'he' ? 'תל אביב' : 'Tel Aviv') : short(i);
 const toward = i => (lang === 'he' ? 'אל ' : 'To ') + short(i);
 function renderRoutes() {
-  $('routes').innerHTML = routes.map(r => r.small || r.from == null ? `<button class="sm" data-r="${r.id}"${lang === 'he' && r.from != null ? ' dir="rtl"' : ''}>${r.from == null ? 'All<br>trains' : `${city(r.from)} ⇄<br>${short(r.to)}`}</button>` : `<button data-r="${r.id}" style="--c:var(--${r.id})"><i></i>${(r.id === 'a' ? short(r.from) + ' ⇄ ' + esc(nm(r.to)) : esc(nm(r.from)) + ' ⇄ ' + short(r.to))}</button>`).join('');
+  $('routes').innerHTML = routes.map(r => r.small || r.from == null ? `<button class="sm" data-r="${r.id}"${lang === 'he' && r.from != null ? ' dir="rtl"' : ''}>${r.from == null ? 'All<br>trains' : `${r.id === 'sav' ? short(r.from) : city(r.from)} ⇄<br>${short(r.to)}`}</button>` : `<button data-r="${r.id}" style="--c:var(--${r.id})"><i></i>${(r.id === 'a' ? short(r.from) + ' ⇄ ' + esc(nm(r.to)) : esc(nm(r.from)) + ' ⇄ ' + short(r.to))}</button>`).join('');
 }
 function bind() {
   const S = $('slider');
@@ -366,9 +373,9 @@ async function main() {
   });
   const find = re => { const i = D.stations.findIndex(s => re.test(s[0])); if (i < 0) throw Error('Station missing: ' + re); return i };
   const net = find(/נתיבות/), sha = find(/השלום/), jer = find(/ירושלים.*נבון/);
-  const bsh = find(/באר שבע צפון/), mod = find(/^מודיעין מרכז/), air = find(/נתב/);
+  const bsh = find(/באר שבע צפון/), mod = find(/^מודיעין מרכז/), air = find(/נתב/), sav = find(/^תל אביב מרכז/);
   routes = [{ id: 'a', from: net, to: sha }, { id: 'b', from: sha, to: jer }, { id: 'all' }, { id: 'mod', from: sha, to: mod }, { id: 'air', from: sha, to: air },
-    { id: 'bsh', from: sha, to: bsh }, { id: 'nbs', from: net, to: bsh }];
+    { id: 'bsh', from: sha, to: bsh }, { id: 'nbs', from: net, to: bsh }, { id: 'sav', from: sha, to: sav }];
   for (const r of routes) r.small = r.id.length > 1 && r.from != null;
   st = D.stations.map((s, i) => ({ i, x: px(s[2]), y: py(s[3]), main: [net, sha, jer].includes(i), rank: 0 }));
   for (const t of trips) for (const i of t.p) st[i].rank++;
