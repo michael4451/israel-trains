@@ -28,7 +28,7 @@ The app shows a regular week, Sunday to Saturday, taken from the January 2027 ti
     for k in roads areas land water places; do python3 tools/fetch_map.py $k map/$k.json; done
     python3 tools/build_map.py map data/data.json data/map.json
 
-After changing the app's files, raise the number in `CACHE` in `sw.js` so installed copies update.
+After changing the app's files, raise `VERSION` in `sw.js` and the `?v=` numbers in `index.html` so installed copies update.
 
 ## Data sources
 
