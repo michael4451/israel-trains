@@ -2,7 +2,7 @@
 """Add train numbers and platforms (rail.co.il) to data/data.json.
 
   add_train_info.py data/data.json tools/train_info.json                  add saved info
-  add_train_info.py data/data.json tools/train_info.json rail_trips*.json  re-read scraped files first
+  add_train_info.py data/data.json tools/train_info.json rail_trips*.json  merge in scraped files first
 
 The official timetable stays the source of all times. A scraped train is matched to an
 official one when at least 80% of its listed stops agree to within a minute (some scraped
@@ -39,7 +39,14 @@ def read_raw(files):
 
 def main(data, saved, *raw):
     D = json.load(open(data))
-    if raw: json.dump({'seen': json.load(open(raw[0], encoding='utf-8-sig'))['meta']['date'], 'trains': read_raw(raw)}, open(saved, 'w'), ensure_ascii=False, separators=(',', ':'))
+    if raw:                                        # newly scraped trains update the saved ones, the rest stay
+        try: old = json.load(open(saved))
+        except FileNotFoundError: old = {'seen': '', 'trains': {}}
+        for num, r in read_raw(raw).items():
+            o = old['trains'].get(num, {'stops': [], 'plat': {}})
+            old['trains'][num] = {'stops': r['stops'], 'plat': {**o['plat'], **r['plat']}}
+        old['seen'] = max([old['seen']] + [json.load(open(f, encoding='utf-8-sig'))['meta']['date'] for f in raw])
+        json.dump(old, open(saved, 'w'), ensure_ascii=False, separators=(',', ':'))
     I = json.load(open(saved)); idx = {squash(s[0]): i for i, s in enumerate(D['stations'])}; missing = Counter()
     def sid(n):
         k = squash(n); i = idx.get(ALIAS.get(k, k))
