@@ -19,10 +19,16 @@
 
 <aside id="panel">
   <header>
+    <button id="planbtn">Plan a trip</button>
     <div id="clock">--:--</div>
     <div id="when"></div>
   </header>
   <div id="days" role="group" aria-label="Weekday"><button data-d="0" aria-label="Sunday">Sun</button><button data-d="1" aria-label="Monday">Mon</button><button data-d="2" aria-label="Tuesday">Tue</button><button data-d="3" aria-label="Wednesday">Wed</button><button data-d="4" aria-label="Thursday">Thu</button><button data-d="5" aria-label="Friday">Fri</button><button data-d="6" aria-label="Saturday">Sat</button></div>
+  <div id="planbox" hidden>
+    <label>From <input id="from" type="text" placeholder="Station" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="go"></label>
+    <label>To <input id="to" type="text" placeholder="Station" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="go"></label>
+    <button id="swap" aria-label="Swap from and to"><svg viewBox="0 0 24 24"><path d="M8 4v15M4 15l4 4 4-4M16 20V5M12 9l4-4 4 4"/></svg></button>
+  </div>
   <div class="seg" id="routes" role="group" aria-label="Route"></div>
   <div id="dirs" role="group" aria-label="Direction" hidden></div>
   <div id="list"></div>
@@ -48,5 +54,6 @@
   </div>
 </footer>
 <script src="app.js"></script>
+<script src="plan.js"></script>
 </body>
 </html>

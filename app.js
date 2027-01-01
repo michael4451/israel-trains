@@ -65,7 +65,7 @@ function locate(t, s) {           // s = seconds on the trip's own clock
 
 // ---- view ----
 const C = { land: '#31384d', sea: '#0e1c36', lake: '#000d2a', wood: '#0d3847', park: '#0d4956', reserve: '#22404f', town: '#162640', edge: '#0d1626',
-  road: ['#476889', '#3b556f', '#33475f', '#2c3c55'], rail: '#8390b5', text: '#eef1f7', dim: '#b6bfd2', a: '#ff4f4a', b: '#3f9bff', y: '#ffd43b', other: '#c9d2e6' };
+  road: ['#476889', '#3b556f', '#33475f', '#2c3c55'], rail: '#8390b5', text: '#eef1f7', dim: '#b6bfd2', a: '#ff4f4a', b: '#3f9bff', y: '#ffd43b', v: '#e879f9', other: '#c9d2e6' };
 const cv = $('map'), cx = cv.getContext('2d'), base = document.createElement('canvas'), bx = base.getContext('2d');
 const PAD = 1.3;                         // the background is painted larger than the screen, so small pans only move it
 let W = 0, H = 0, dpr = 1, view = { x: 0, y: 0, k: 6 }, bv = null, baseDirty = true, dirty = true, movedAt = 0, P = {}, hits = [], M = null;
@@ -85,10 +85,10 @@ function fit() {
   view = { x: (a + b) / 2, y: (c + d) / 2, k: Math.min((W - 130) / (b - a || 1), (H - 100) / (d - c || 1)) }; clampView(); touch();
 }
 // red and blue are the two main routes; the chosen smaller route is yellow
-const tint = t => route.small && t.routes.has(route.id) ? 'y' : t.routes.has('a') ? 'a' : t.routes.has('b') ? 'b' : 'other';
+const tint = t => route.plan ? LEGS[legOf(t) % 2] || (t.routes.has('a') ? 'a' : t.routes.has('b') ? 'b' : 'other') : route.small && t.routes.has(route.id) ? 'y' : t.routes.has('a') ? 'a' : t.routes.has('b') ? 'b' : 'other';
 const color = t => C[tint(t)], colorVar = t => `var(--${tint(t)})`;
 function setRoute(r) { route = r; for (const s of st) s.key = s.main || s.i === r.from || s.i === r.to }
-const inRoute = t => route.from == null || (t.routes.has(route.id) && (!dir || t.way[route.id] === dir));
+const inRoute = t => route.plan ? legOf(t) >= 0 : route.from == null || (t.routes.has(route.id) && (!dir || t.way[route.id] === dir));
 
 /** Groups shapes into 15-unit squares, so only what is on screen gets painted. */
 function tiles(shapes, close, unit = 1e4) {
@@ -130,6 +130,7 @@ function drawBase() {
   for (const r of routes) if (r.path && (route.from == null ? !r.small : r === route)) {
     g.strokeStyle = C.edge; g.globalAlpha = .55; g.lineWidth = 6.5 / k; g.stroke(r.path); g.strokeStyle = C[r.small ? 'y' : r.id]; g.globalAlpha = .6; g.lineWidth = 3.2 / k; g.stroke(r.path); g.globalAlpha = 1;
   }
+  for (const [p, c] of route.paths || []) { g.strokeStyle = C.edge; g.globalAlpha = .7; g.lineWidth = 8 / k; g.stroke(p); g.strokeStyle = C[c]; g.globalAlpha = .85; g.lineWidth = 4.5 / k; g.stroke(p); g.globalAlpha = 1 }
   g.setTransform(dpr, 0, 0, dpr, 0, 0); g.textBaseline = 'middle'; g.textAlign = 'left'; g.direction = 'ltr';
   const boxes = [], free = b => b[0] > 2 && b[2] < w - 2 && !boxes.some(o => b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1]);
   const write = (s, x, y, c) => { g.lineWidth = 3.5; g.strokeStyle = C.edge; g.strokeText(s, x, y); g.fillStyle = c; g.fillText(s, x, y) };
@@ -213,6 +214,7 @@ function draw() {
     const [t, l, off] = a, x = sx(l.pos[0]), y = sy(l.pos[1]), on = inRoute(t); if (x < -70 || y < -70 || x > W + 70 || y > H + 70) continue;
     cx.globalAlpha = on ? 1 : .5; const c = drawTrain(cx, t, l, zs * (me(a) ? 1.25 : on ? (tint(t) !== 'other' ? 1.12 : 1) : .8), color(t), me(a)); cx.globalAlpha = 1; hits.push([c[0], c[1], t, off, on]);
   }
+  drawTraveller(cx);
 }
 
 // ---- panel ----
@@ -225,7 +227,7 @@ function panel() {
   if (document.activeElement !== $('time')) $('time').value = hm(time);
   const hr = Math.floor(time / 3600); if (hr !== shownHour) { shownHour = hr; [...$('hours').children].forEach((e, i) => e.classList.toggle('on', i === hr)) }
   document.querySelectorAll('#days button').forEach((b, i) => b.setAttribute('aria-pressed', i === day));
-  setHTML(sel ? tripHTML() : selStation != null ? stationHTML() : listHTML());
+  setHTML(sel ? tripHTML() : selStation != null ? stationHTML() : plan.on ? planHTML() : listHTML());
 }
 const fromTo = (a, b) => lang === 'he' ? `<bdi dir="rtl">${esc(nm(a))} ← ${esc(nm(b))}</bdi>` : `${esc(nm(a))} to ${esc(nm(b))}`;
 const inMin = s => { const m = Math.floor(s / 60); return m < 1 ? 'now' : m < 60 ? `in ${m} min` : `in ${m / 60 | 0} h ${m % 60} min` };
@@ -238,6 +240,7 @@ function rides(all, a, b) {
   const out = []; for (const [t, off] of all) { const i = t.p.indexOf(a), j = t.p.indexOf(b); if (i >= 0 && j > i) out.push([t.dep[i] + off, t.arr[j] + off, t, off]) }
   return out;
 }
+const CHANGE = 240;                       // at least 4 minutes to change trains
 let wholeDay = false;                     // list every train of the viewed day, not just the next ones
 function dayHTML(a, b, title) {
   const l = rides(around(), a, b).filter(x => x[0] >= 0 && x[0] < DAY).sort((x, y) => x[0] - y[0]);
@@ -264,7 +267,7 @@ function stationHTML() {
   const i = selStation, rows = [], all = around(); for (const t of tripsOn(day + 1)) all.push([t, DAY]);
   for (const [t, off] of all) { const k = t.p.indexOf(i); if (k < 0 || k === t.n - 1) continue; const d = t.dep[k] + off; if (d >= time) rows.push([d, row(t, off, hm(d), facts('to ' + esc(nm(t.p[t.n - 1])), t.num && 'train ' + t.num, platform(t, i, off)), inMin(d - time))]) }
   rows.sort((a, b) => a[0] - b[0]);
-  return `<button class="back" data-back>‹ Back</button><h2>Next from ${esc(nm(i))}</h2>` + (rows.slice(0, 14).map(r => r[1]).join('') || '<p>No departures in the next day.</p>');
+  return `<button class="back" data-back>‹ Back</button><h2>Next from ${esc(nm(i))}</h2><button class="back" data-here="from">Trip from here</button> <button class="back" data-here="to">Trip to here</button>` + (rows.slice(0, 14).map(r => r[1]).join('') || '<p>No departures in the next day.</p>');
 }
 function tripHTML() {
   const { t, off } = sel, s = time - off, keys = new Set(st.filter(x => x.key).map(x => x.i));
@@ -274,7 +277,7 @@ function tripHTML() {
     t.p.map((p, i) => `<div class="stop${s >= t.arr[i] ? ' past' : ''}${keys.has(p) ? ' key' : ''}"><span>${hm(i ? t.arr[i] : t.dep[0])}</span><i></i><span>${esc(nm(p))}${platNo(t, p, off) ? `<small>platform ${platNo(t, p, off)}</small>` : ''}</span></div>`).join('') + '</div>';
 }
 $('list').addEventListener('click', e => {
-  const b = e.target.closest('button'); if (!b) return;
+  const b = e.target.closest('button'); if (!b || planTap(b)) return;
   if ('whole' in b.dataset) { wholeDay = !wholeDay; $('list').scrollTop = 0; panel(); if (wholeDay) { const r = $('list').querySelector('.row:not(.gone)'); if (r) $('list').scrollTop += r.getBoundingClientRect().top - $('list').getBoundingClientRect().top - 60 } return }
   if ('back' in b.dataset) { sel = selStation = null; follow = false }
   else if ('follow' in b.dataset) { follow = !follow; if (follow) view.k = Math.max(view.k, 40) }
@@ -289,8 +292,8 @@ function sync() {
   $('play').setAttribute('aria-label', playing ? 'Pause' : 'Play'); $('speed').textContent = speed + '×';
   document.querySelectorAll('#routes button').forEach((b, i) => b.setAttribute('aria-pressed', routes[i] === route));
   $('dirs').hidden = route.from == null;
-  if (route.from != null) $('dirs').innerHTML = [[0, lang === 'he' ? 'שני הכיוונים' : 'Both ways'], [1, toward(route.to)], [-1, toward(route.from)]].map(([d, s]) => `<button data-w="${d}" aria-pressed="${d === dir}">${s}</button>`).join('');
-  $('lang').textContent = lang === 'he' ? 'EN' : 'עב'; dirty = true; panel();
+  if (route.from != null && !route.plan) $('dirs').innerHTML = [[0, lang === 'he' ? 'שני הכיוונים' : 'Both ways'], [1, toward(route.to)], [-1, toward(route.from)]].map(([d, s]) => `<button data-w="${d}" aria-pressed="${d === dir}">${s}</button>`).join('');
+  planSync(); $('lang').textContent = lang === 'he' ? 'EN' : 'עב'; dirty = true; panel();
 }
 // short names, so the buttons stay small
 const SHORT = [[/נתיבות/, 'נתיבות', 'Netivot'], [/השלום/, 'השלום', 'HaShalom'], [/ירושלים/, 'ירושלים', 'Jerusalem'], [/באר שבע/, 'באר שבע', "Be'er Sheva"],
@@ -321,7 +324,7 @@ function bind() {
   $('speed').onclick = () => { speed = SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length]; store.set('speed', speed); sync() };
   S.addEventListener('pointerdown', () => { dragging = true }); for (const e of ['pointerup', 'pointercancel', 'change']) S.addEventListener(e, () => { dragging = false });
   S.oninput = () => { live = false; time = +S.value; sync() };
-  $('days').onclick = e => { const b = e.target.closest('button'); if (!b) return; live = false; day = +b.dataset.d; sel = null; sync() };
+  $('days').onclick = e => { const b = e.target.closest('button'); if (!b) return; live = false; day = +b.dataset.d; sel = null; plan.open = plan.playing = false; sync() };
   $('routes').onclick = e => { const b = e.target.closest('button'); if (!b) return; setRoute(routes.find(r => r.id === b.dataset.r)); store.set('route', route.id); sel = selStation = null; follow = false; fit(); sync() };
   $('dirs').onclick = e => { const b = e.target.closest('button'); if (!b) return; dir = +b.dataset.w; store.set('dir', dir); sel = selStation = null; follow = false; $('list').scrollTop = 0; sync() };
   $('fit').onclick = () => { follow = false; fit(); panel() };
@@ -357,7 +360,7 @@ let last = performance.now(), lastDraw = 0, lastSec = -1;
 function tick(now) {
   const el = Math.min(1, (now - last) / 1000); last = now;
   if (live) [day, time] = israelNow();
-  else if (playing) { time += el * speed; while (time >= DAY) { time -= DAY; day = wrap(day + 1) } }
+  else if (playing) { time += el * speed; while (time >= DAY) { time -= DAY; day = wrap(day + 1) } planTick() }
   const gap = live || speed === 1 ? 200 : 0;       // real-time motion is slow: save battery
   if (dirty || ((live || playing) && now - lastDraw >= gap)) { lastDraw = now; draw() }
   const s = Math.floor(speed > 1 && playing ? now / 200 : time); if (s !== lastSec && (live || playing)) { lastSec = s; panel() }
@@ -393,7 +396,7 @@ async function main() {
   }
   P = { tracks: tiles(D.tracks.map(t => [t]), 0, 1e5) };
   setRoute(routes.find(r => r.id === store.get('route')) || routes.find(r => r.id === 'all'));
-  [day, time] = israelNow(); renderRoutes(); bind(); resize(); fit(); sync(); requestAnimationFrame(tick);
+  [day, time] = israelNow(); planInit([net, sha, jer, bsh, mod, air, sav]); renderRoutes(); bind(); resize(); fit(); sync(); requestAnimationFrame(tick);
   // background map: painted as soon as it is ready, the trains do not wait for it
   const m = await fetch('data/map.json').then(r => r.json()).catch(() => null); if (!m) return;
   for (const k of ['sea', 'lakes', 'reserves', 'woods', 'parks', 'towns']) m[k] = tiles(m[k], 1);
