@@ -214,12 +214,14 @@ function draw() {
 }
 
 // ---- panel ----
-let lastPanel = '', follow = false;
+let shownHour = -1, lastPanel = '', follow = false;
 function setHTML(h) { if (h === lastPanel) return; lastPanel = h; $('list').innerHTML = h }
 function panel() {
   $('clock').innerHTML = hm(time) + `<small>:${String(Math.floor(time) % 60).padStart(2, '0')}</small>`;
   $('when').textContent = DAYS[day] + (live ? ', now' : '');
-  if (document.activeElement !== $('slider') || !dragging) $('slider').value = time;
+  if (!dragging) $('slider').value = time;
+  if (document.activeElement !== $('time')) $('time').value = hm(time);
+  const hr = Math.floor(time / 3600); if (hr !== shownHour) { shownHour = hr; [...$('hours').children].forEach((e, i) => e.classList.toggle('on', i === hr)) }
   document.querySelectorAll('#days button').forEach((b, i) => b.setAttribute('aria-pressed', i === day));
   setHTML(sel ? tripHTML() : selStation != null ? stationHTML() : listHTML());
 }
@@ -285,7 +287,20 @@ function renderRoutes() {
   $('routes').innerHTML = routes.map(r => `<button data-r="${r.id}" style="--c:var(--${r.id === 'all' ? 'other' : r.id})"><i></i>${r.from == null ? 'All trains' : (r.id === 'a' ? short(r.from) + ' ⇄ ' + esc(nm(r.to)) : esc(nm(r.from)) + ' ⇄ ' + short(r.to))}</button>`).join('');
 }
 function bind() {
-  let dragStart; const S = $('slider');
+  const S = $('slider');
+  const setTime = t => { live = false; while (t >= DAY) { t -= DAY; day = wrap(day + 1) } while (t < 0) { t += DAY; day = wrap(day - 1) } time = t; sync() };
+  $('hours').innerHTML = Array.from({ length: 24 }, (_, h) => `<span style="left:${h / 24 * 100}%">${h}</span>`).join('');
+  $('hours').onclick = e => { const r = $('hours').getBoundingClientRect(); setTime(Math.max(0, Math.min(23, Math.round((e.clientX - r.left) / r.width * 24))) * 3600) };
+  $('time').oninput = e => { const m = /^(\d\d):(\d\d)/.exec(e.target.value); if (m) setTime(m[1] * 3600 + m[2] * 60) };
+  $('time').onchange = e => { if (!e.target.value) e.target.value = hm(time) };
+  for (const [id, d] of [['minus', -1], ['plus', 1]]) {             // tap: one minute; hold: keeps going, then in steps of five
+    const b = $(id); let timer, n; const stop = () => clearTimeout(timer);
+    const step = () => { const m = Math.floor(time / 60), big = n > 10; setTime((big ? (Math.floor(m / 5) + d) * 5 : m + d) * 60); timer = setTimeout(step, n++ ? 110 : 450) };
+    b.addEventListener('pointerdown', e => { b.setPointerCapture(e.pointerId); n = 0; step() });
+    for (const e of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(e, stop);
+    b.addEventListener('click', e => { if (!e.detail) setTime((Math.floor(time / 60) + d) * 60) });    // keyboard
+    b.addEventListener('contextmenu', e => e.preventDefault());
+  }
   $('now').onclick = () => { live = true; playing = false; [day, time] = israelNow(); sync() };
   $('play').onclick = () => { if (playing) playing = false; else { playing = true; live = false } sync() };
   $('speed').onclick = () => { speed = SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length]; store.set('speed', speed); sync() };

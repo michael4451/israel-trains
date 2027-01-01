@@ -37,7 +37,15 @@
   <button id="now">Now</button>
   <button id="play" aria-label="Play"></button>
   <button id="speed" aria-label="Playback speed"></button>
-  <input id="slider" type="range" min="0" max="86399" step="30" aria-label="Time of day">
+  <div id="pick">
+    <button id="minus" aria-label="One minute earlier">−</button>
+    <input id="time" type="time" aria-label="Choose the time">
+    <button id="plus" aria-label="One minute later">+</button>
+  </div>
+  <div id="ruler">
+    <input id="slider" type="range" min="0" max="86340" step="60" aria-label="Time of day">
+    <div id="hours" aria-hidden="true"></div>
+  </div>
 </footer>
 <script src="app.js"></script>
 </body>

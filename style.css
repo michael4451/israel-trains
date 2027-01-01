@@ -44,12 +44,22 @@ body{display:grid;grid-template:"p m" 1fr "p b" auto / 350px 1fr}
 #mapbtns{position:fixed;right:calc(env(safe-area-inset-right) + 14px);top:calc(env(safe-area-inset-top) + 14px);display:grid;gap:8px}
 #mapbtns button{background:var(--panel);box-shadow:0 1px 5px #0008;padding:0}
 svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;display:block;margin:auto}
-#bar{grid-area:b;display:flex;gap:10px;align-items:center;background:var(--panel);border-top:1px solid var(--line);
+#bar{grid-area:b;display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;background:var(--panel);border-top:1px solid var(--line);
  padding:10px calc(env(safe-area-inset-right) + 14px) calc(env(safe-area-inset-bottom) + 10px) 14px;min-width:0}
 #now[aria-pressed=true]{background:var(--active);color:var(--on)}
 #speed{min-width:68px;font-variant-numeric:tabular-nums}
-#slider{flex:1;min-width:60px;height:44px;margin:0;accent-color:#5bb8cc}
-@media(max-width:1000px){#bar{flex-wrap:wrap}#slider{order:9;flex-basis:100%}}
+#pick{display:flex;align-items:center;gap:4px;margin-left:auto;background:var(--btn);border-radius:22px}
+#pick button{background:none;font-size:24px;padding:0}
+#time{background:none;border:0;height:44px;min-width:92px;padding:0 4px;text-align:center;font-size:20px;font-weight:650;font-variant-numeric:tabular-nums}
+#ruler{flex-basis:100%;min-width:0}
+#slider{--t:26px;-webkit-appearance:none;appearance:none;display:block;width:100%;height:34px;margin:0;background:none}
+#slider::-webkit-slider-runnable-track{height:8px;border-radius:4px;background:#3c4043}
+#slider::-webkit-slider-thumb{-webkit-appearance:none;width:26px;height:26px;margin-top:-9px;border-radius:50%;background:#5bb8cc;border:3px solid var(--panel);box-shadow:0 0 0 1.5px #5bb8cc}
+#hours{position:relative;height:32px;margin:-2px 13px 0;cursor:pointer;font-size:13px;color:var(--dim);font-variant-numeric:tabular-nums}
+#hours span{position:absolute;transform:translateX(-50%);padding-top:8px;pointer-events:none}
+#hours span::before{content:"";position:absolute;top:0;left:50%;width:1px;height:6px;background:#6b7280}
+#hours span.on{color:var(--on);font-weight:650}
+@media(max-width:1000px){#hours span:not(:nth-child(3n+1)){font-size:0}#hours span{min-height:6px}}
 @media(max-width:760px){
  body{grid-template:"m" 1fr "b" auto "p" 42% / 100%}
  #panel{border-right:0;border-top:1px solid var(--line);padding-top:12px}
