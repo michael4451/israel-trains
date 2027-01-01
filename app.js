@@ -87,7 +87,7 @@ function fit() {
 // red and blue are the two main routes; the chosen smaller route is yellow
 const tint = t => route.small && t.routes.has(route.id) ? 'y' : t.routes.has('a') ? 'a' : t.routes.has('b') ? 'b' : 'other';
 const color = t => C[tint(t)], colorVar = t => `var(--${tint(t)})`;
-function setRoute(r) { route = r; for (const s of st) s.key = s.main || s.i === r.from || s.i === r.to || s.i === r.via }
+function setRoute(r) { route = r; for (const s of st) s.key = s.main || s.i === r.from || s.i === r.to }
 const inRoute = t => route.from == null || (t.routes.has(route.id) && (!dir || t.way[route.id] === dir));
 
 /** Groups shapes into 15-unit squares, so only what is on screen gets painted. */
@@ -231,27 +231,18 @@ const fromTo = (a, b) => lang === 'he' ? `<bdi dir="rtl">${esc(nm(a))} ← ${esc
 const inMin = s => { const m = Math.floor(s / 60); return m < 1 ? 'now' : m < 60 ? `in ${m} min` : `in ${m / 60 | 0} h ${m % 60} min` };
 const platform = (t, s) => t.plat[s] ? `platform ${t.plat[s]}` : '';
 const facts = (...a) => a.filter(Boolean).join(' · ');
-const row = (t, off, main, sub, tag, then) => `<button class="row" style="--c:${colorVar(t)}" data-t="${t.id}" data-o="${off}"${then ? ` data-n="${then[0].id},${then[1]}"` : ''}><b>${main}</b><span>${sub}</span><em>${tag}</em></button>`;
-/** Rides between two stations: [leaves, arrives, train, its offset, second train if there is a change, its offset]. */
-function rides(all, a, b, via) {
-  if (via == null) {
-    const out = []; for (const [t, off] of all) { const i = t.p.indexOf(a), j = t.p.indexOf(b); if (i >= 0 && j > i) out.push([t.dep[i] + off, t.arr[j] + off, t, off]) }
-    return out;
-  }
-  const second = rides(all, via, b), best = new Map();
-  for (const f of rides(all, a, via)) {                                   // earliest arrival for each first train, then drop needless early starts
-    let s = null; for (const x of second) if (x[0] >= f[1] + CHANGE && x[0] <= f[1] + 3600 && (!s || x[1] < s[1])) s = x;
-    if (s && !(best.get(s)?.[0] > f[0])) best.set(s, f);
-  }
-  return [...best].map(([s, f]) => [f[0], s[1], f[2], f[3], s[2], s[3], s[0] - f[1]]);
+const row = (t, off, main, sub, tag) => `<button class="row" style="--c:${colorVar(t)}" data-t="${t.id}" data-o="${off}"><b>${main}</b><span>${sub}</span><em>${tag}</em></button>`;
+/** Direct trains between two stations: [leaves, arrives, train, its offset]. */
+function rides(all, a, b) {
+  const out = []; for (const [t, off] of all) { const i = t.p.indexOf(a), j = t.p.indexOf(b); if (i >= 0 && j > i) out.push([t.dep[i] + off, t.arr[j] + off, t, off]) }
+  return out;
 }
-const CHANGE = 240;                       // at least 4 minutes to change trains
-function legHTML(a, b, title, count = 4, via) {
+function legHTML(a, b, title, count = 4) {
   const rows = [], next = [];
   const all = around(); for (const t of tripsOn(day + 1)) all.push([t, DAY]);
-  for (const [d, r, t, off, t2, off2, wait] of rides(all, a, b, via)) {
+  for (const [d, r, t, off] of rides(all, a, b)) {
     if (r <= time) continue; const going = d <= time;
-    (going ? rows : next).push([d, row(t, off, `${hm(d)} – ${hm(r)}`, facts(Math.round((r - d) / 60) + ' min', t2 && `change at ${esc(nm(via))}, ${Math.round(wait / 60)} min`, t.num && 'train ' + t.num, platform(t, a)), going ? 'on the way' : inMin(d - time), t2 && [t2, off2])]);
+    (going ? rows : next).push([d, row(t, off, `${hm(d)} – ${hm(r)}`, facts(Math.round((r - d) / 60) + ' min', t.num && 'train ' + t.num, platform(t, a)), going ? 'on the way' : inMin(d - time))]);
   }
   next.sort((x, y) => x[0] - y[0]); rows.sort((x, y) => x[0] - y[0]);
   return `<h2>${title}</h2>` + (rows.concat(next.slice(0, count)).map(x => x[1]).join('') || '<p>No trains in the next day.</p>');
@@ -259,7 +250,7 @@ function legHTML(a, b, title, count = 4, via) {
 function listHTML() {
   const legs = routes.filter(r => r.from != null && ((route.from == null ? !r.small : r === route)));
   const d = route.from == null ? 0 : dir, n = d ? 12 : 4;
-  return legs.map(r => (d >= 0 ? legHTML(r.from, r.to, fromTo(r.from, r.to), n, r.via) : '') + (d <= 0 ? legHTML(r.to, r.from, fromTo(r.to, r.from), n, r.via) : '')).join('') +
+  return legs.map(r => (d >= 0 ? legHTML(r.from, r.to, fromTo(r.from, r.to), n) : '') + (d <= 0 ? legHTML(r.to, r.from, fromTo(r.to, r.from), n) : '')).join('') +
     `<p>Positions are calculated from the timetable, so delays and holiday changes are not shown. Timetable: Ministry of Transport, regular week.${D.infoSeen ? ` Train numbers and platforms: rail.co.il, Sunday to Thursday. Platforms can change, so check the station sign.` : ''} Map: © OpenStreetMap contributors, Overture Maps Foundation.</p>`;
 }
 function stationHTML() {
@@ -273,14 +264,13 @@ function tripHTML() {
   let where = 'Has arrived'; const l = locate(t, s);
   if (s < t.dep[0]) where = 'Leaves ' + inMin(t.dep[0] - s); else if (l) where = l.stopped ? `At ${esc(nm(l.stop))}` : `Next stop ${esc(nm(t.p[l.i + 1]))}, ${inMin(t.arr[l.i + 1] - s)}`;
   return `<button class="back" data-back>‹ Back</button> <button class="back" data-follow>${follow ? 'Stop following' : 'Follow on map'}</button><h2>${fromTo(t.p[0], t.p[t.n - 1])}</h2><p>${facts(t.num && 'Train ' + t.num, where)}</p><div style="--c:${colorVar(t)}">` +
-    t.p.map((p, i) => `<div class="stop${s >= t.arr[i] ? ' past' : ''}${keys.has(p) ? ' key' : ''}"><span>${hm(i ? t.arr[i] : t.dep[0])}</span><i></i><span>${esc(nm(p))}${t.plat[p] ? `<small>platform ${t.plat[p]}</small>` : ''}</span></div>`).join('') + '</div>' +
-    (sel.then ? (([n, o]) => { const i = n.p.indexOf(route.via); return i < 0 ? '' : `<h2>Then change at ${esc(nm(route.via))}</h2>` + row(n, o, `${hm(n.dep[i])} to ${esc(nm(n.p[n.n - 1]))}`, facts(n.num && 'train ' + n.num, platform(n, route.via)) || 'See its stops', inMin(Math.max(0, n.dep[i] + o - time))) })(sel.then) : '');
+    t.p.map((p, i) => `<div class="stop${s >= t.arr[i] ? ' past' : ''}${keys.has(p) ? ' key' : ''}"><span>${hm(i ? t.arr[i] : t.dep[0])}</span><i></i><span>${esc(nm(p))}${t.plat[p] ? `<small>platform ${t.plat[p]}</small>` : ''}</span></div>`).join('') + '</div>';
 }
 $('list').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   if ('back' in b.dataset) { sel = selStation = null; follow = false }
   else if ('follow' in b.dataset) { follow = !follow; if (follow) view.k = Math.max(view.k, 40) }
-  else { sel = { t: trips[b.dataset.t], off: +b.dataset.o }; if (b.dataset.n) { const [n, o] = b.dataset.n.split(','); sel.then = [trips[n], +o] } follow = false; $('list').scrollTop = 0 }
+  else { sel = { t: trips[b.dataset.t], off: +b.dataset.o }; follow = false; $('list').scrollTop = 0 }
   touch(); panel();
 });
 
@@ -296,7 +286,7 @@ function sync() {
 }
 // short names, so the buttons stay small
 const SHORT = [[/נתיבות/, 'נתיבות', 'Netivot'], [/השלום/, 'השלום', 'HaShalom'], [/ירושלים/, 'ירושלים', 'Jerusalem'], [/באר שבע/, 'באר שבע', "Be'er Sheva"],
-  [/מודיעין/, 'מודיעין', "Modi'in"], [/נתב/, 'נתב״ג', 'Airport'], [/ראשונים/, 'ראשונים', 'Rishonim']];
+  [/מודיעין/, 'מודיעין', "Modi'in"], [/נתב/, 'נתב״ג', 'Airport']];
 const short = i => SHORT.find(s => s[0].test(D.stations[i][0]))[lang === 'he' ? 1 : 2];
 const city = i => /השלום/.test(D.stations[i][0]) ? (lang === 'he' ? 'תל אביב' : 'Tel Aviv') : short(i);
 const toward = i => (lang === 'he' ? 'אל ' : 'To ') + short(i);
@@ -376,9 +366,9 @@ async function main() {
   });
   const find = re => { const i = D.stations.findIndex(s => re.test(s[0])); if (i < 0) throw Error('Station missing: ' + re); return i };
   const net = find(/נתיבות/), sha = find(/השלום/), jer = find(/ירושלים.*נבון/);
-  const bsh = find(/באר שבע צפון/), mod = find(/^מודיעין מרכז/), air = find(/נתב/), ris = find(/^ראשונים/), lod = find(/^לוד$/);
+  const bsh = find(/באר שבע צפון/), mod = find(/^מודיעין מרכז/), air = find(/נתב/);
   routes = [{ id: 'a', from: net, to: sha }, { id: 'b', from: sha, to: jer }, { id: 'all' }, { id: 'mod', from: sha, to: mod }, { id: 'air', from: sha, to: air },
-    { id: 'bsh', from: sha, to: bsh }, { id: 'nbs', from: net, to: bsh }, { id: 'ris', from: sha, to: ris, via: lod }];
+    { id: 'bsh', from: sha, to: bsh }, { id: 'nbs', from: net, to: bsh }];
   for (const r of routes) r.small = r.id.length > 1 && r.from != null;
   st = D.stations.map((s, i) => ({ i, x: px(s[2]), y: py(s[3]), main: [net, sha, jer].includes(i), rank: 0 }));
   for (const t of trips) for (const i of t.p) st[i].rank++;
@@ -389,8 +379,7 @@ async function main() {
       for (let k = i; k <= j; k++) { r.stops.add(t.p[k]); if (k < j) use.add(t.p[k] + '-' + t.p[k + 1]) }
     };
     for (const [a, b, way] of [[r.from, r.to, 1], [r.to, r.from, -1]]) {
-      if (r.via == null) for (const t of trips) mark(t, a, b, way);
-      else for (let d = 0; d < 7; d++) for (const x of rides([...tripsOn(d).map(t => [t, 0]), ...tripsOn(d + 1).map(t => [t, DAY])], a, b, r.via)) { mark(x[2], a, r.via, way); mark(x[4], r.via, b, way) }
+      for (const t of trips) mark(t, a, b, way);
     }
     r.segs = [...use].map(k => segs.get(k)); r.path = toPath(r.segs.map(s => s.pts));
   }

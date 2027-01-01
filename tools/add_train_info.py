@@ -18,11 +18,14 @@ ALIAS = {'נמלהתעופהבןגוריוןנתבג': 'נתבג', 'תלאביב
  'הודהשרוןסוקולוב': 'הודהשרון', 'כפרסבאנורדאו': 'כפרסבא', 'פתחתקווהסגולה': 'סגולה', 'פתחתקווהקריתאריה': 'קריתאריה',
  'בתיםהקוממיות': 'בתיםקוממיות', 'קריתמלאכיואב': 'קריתמלאכי', 'חיפהמרכזהשמונה': 'חיפהמרכז', 'חיפהבתגלים': 'בתגלים', 'חיפהחוףהכרמל': 'חוףהכרמל', 'חוצותהמפרץ': 'חוצותמפרץ'}
 
+def load(f):                                       # one search result, or a bundle of several
+    j = json.load(open(f, encoding='utf-8-sig')); return j.get('files', [j])
+
 def read_raw(files):
     """-> {number: {'stops': [[name, minutes]], 'plat': {name: platform}}} for direct trips."""
     out = {}
     for f in files:
-        for t in json.load(open(f, encoding='utf-8-sig'))['trips']:
+        for t in [t for x in load(f) for t in x['trips']]:
             if t['transfers']: continue            # the first train of a transfer trip has no number
             r = out.setdefault(t['trainNumber'], {'stops': [], 'plat': {}}); prev = 0; stops = []
             for s in t['stops']:
@@ -45,7 +48,7 @@ def main(data, saved, *raw):
         for num, r in read_raw(raw).items():
             o = old['trains'].get(num, {'stops': [], 'plat': {}})
             old['trains'][num] = {'stops': r['stops'], 'plat': {**o['plat'], **r['plat']}}
-        old['seen'] = max([old['seen']] + [json.load(open(f, encoding='utf-8-sig'))['meta']['date'] for f in raw])
+        old['seen'] = max([old['seen']] + [x['meta']['date'] for f in raw for x in load(f)])
         json.dump(old, open(saved, 'w'), ensure_ascii=False, separators=(',', ':'))
     I = json.load(open(saved)); idx = {squash(s[0]): i for i, s in enumerate(D['stations'])}; missing = Counter()
     def sid(n):

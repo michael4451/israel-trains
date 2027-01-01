@@ -19,10 +19,11 @@ body{display:grid;grid-template:"p m" 1fr "p b" auto / 350px 1fr}
 #dirs{display:grid;grid-template-columns:repeat(3,1fr);margin:0 14px 12px;background:var(--btn);border-radius:22px}
 #dirs button{background:none;min-width:0;padding:0 4px;font-size:14px;white-space:nowrap}
 #dirs button[aria-pressed=true]{background:var(--active);color:var(--on)}
-.seg{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;padding:0 14px 12px}
+.seg{display:grid;grid-template-columns:repeat(6,1fr);gap:6px;padding:0 14px 12px}
 .seg button{display:flex;align-items:center;gap:10px;text-align:left;background:var(--btn)}
 .seg button:not(.sm){grid-column:1/-1}
-.seg .sm{display:block;text-align:center;min-width:0;padding:5px 4px;font-size:13px;line-height:1.25;border-radius:16px;white-space:nowrap}
+.seg .sm{grid-column:span 2;display:block;text-align:center;min-width:0;padding:5px 4px;font-size:13px;line-height:1.25;border-radius:16px;white-space:nowrap}
+.seg .sm:nth-last-child(-n+2){grid-column:span 3}
 .seg button i{width:12px;height:12px;border-radius:50%;background:var(--c);flex:none}
 .seg button[aria-pressed=true]{background:var(--active);color:var(--on)}
 #days{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;padding:0 14px 12px}
