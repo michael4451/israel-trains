@@ -1,6 +1,6 @@
 // Works offline. Each version is saved complete, and only then replaces the previous one, so files of two versions never mix.
 // To publish a change: raise VERSION here and the ?v= numbers in index.html.
-const VERSION = 13, CACHE = 'israel-trains-v' + VERSION;
+const VERSION = 14, CACHE = 'israel-trains-v' + VERSION;
 const FILES = ['./', 'index.html', 'style.css', 'app.js', 'plan.js', 'data/data.json', 'data/map.json', 'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-512.png'];
 async function save() {
   const c = await caches.open(CACHE);

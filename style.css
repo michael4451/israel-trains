@@ -2,16 +2,18 @@
 :root{color-scheme:dark;--bg:#31384d;--text:#e8eaed;--dim:#a3abb8;--panel:#131314;--line:#2b2d30;--btn:#26282b;--on:#a8eefb;--active:#0b3c46;
  --a:#ff6b66;--b:#6bb3ff;--y:#ffd43b;--v:#e879f9;--other:#c9d2e6}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-html,body{margin:0;height:100%;overflow:hidden;overscroll-behavior:none;background:var(--bg);color:var(--text);
+html,body{margin:0;height:100%;overflow:hidden;overscroll-behavior:none;background:var(--panel);color:var(--text);
  font:16px/1.35 -apple-system,system-ui,"Segoe UI",Roboto,sans-serif;-webkit-user-select:none;user-select:none}
 button,input{font:inherit;color:inherit}
 button{border:0;background:var(--btn);border-radius:22px;min-height:44px;min-width:44px;padding:0 14px;cursor:pointer}
 button:focus-visible,input:focus-visible{outline:2px solid #a8eefb;outline-offset:2px}
 [hidden]{display:none!important}
-body{display:grid;grid-template:"p m" 1fr "p b" auto / 350px 1fr}
+/* a solid strip under the iPad's status bar: iPadOS blurs whatever an app draws there */
+#top{position:fixed;z-index:9;top:0;left:0;right:0;height:env(safe-area-inset-top);background:var(--panel)}
+body{padding-top:env(safe-area-inset-top);display:grid;grid-template:"p m" 1fr "p b" auto / 350px 1fr}
 #map{grid-area:m;width:100%;height:100%;min-height:0;touch-action:none;display:block}
 #panel{grid-area:p;background:var(--panel);border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0;
- padding:calc(env(safe-area-inset-top) + 16px) 0 0 env(safe-area-inset-left)}
+ padding:16px 0 0 env(safe-area-inset-left)}
 #panel header{padding:0 18px 12px;position:relative}
 #planbtn{position:absolute;right:14px;top:2px;background:var(--active);color:var(--on);font-size:15px;font-weight:600}
 #clock{font-size:52px;font-weight:650;line-height:1;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
