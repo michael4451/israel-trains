@@ -3,6 +3,7 @@ const $ = id => document.getElementById(id);
 const DAY = 86400, SPEEDS = [1, 10, 30, 60, 300];
 const store = { get(k) { try { return localStorage.getItem(k) } catch { return null } }, set(k, v) { try { localStorage.setItem(k, v) } catch {} } };
 let D, st, segs = new Map(), trips, routes, route, lang = store.get('lang') || 'en';
+let dir = +store.get('dir') || 0;      // 0 = both ways, 1 = route's from→to, -1 = back
 let autoFit = true, live = true, playing = false, speed = +store.get('speed') || 60;
 let day, time;              // viewed weekday (0 = Sunday) and seconds since its midnight
 let sel = null, selStation = null, dayCache = {};
@@ -64,7 +65,7 @@ function locate(t, s) {           // s = seconds on the trip's own clock
 
 // ---- view ----
 const C = { land: '#31384d', sea: '#0e1c36', lake: '#000d2a', wood: '#0d3847', park: '#0d4956', reserve: '#22404f', town: '#162640', edge: '#0d1626',
-  road: ['#476889', '#3b556f', '#33475f', '#2c3c55'], rail: '#8390b5', text: '#eef1f7', dim: '#b6bfd2', a: '#ffab5e', b: '#6ee7d0', other: '#c9d2e6' };
+  road: ['#476889', '#3b556f', '#33475f', '#2c3c55'], rail: '#8390b5', text: '#eef1f7', dim: '#b6bfd2', a: '#ff4f4a', b: '#3f9bff', other: '#c9d2e6' };
 const cv = $('map'), cx = cv.getContext('2d'), base = document.createElement('canvas'), bx = base.getContext('2d');
 const PAD = 1.3;                         // the background is painted larger than the screen, so small pans only move it
 let W = 0, H = 0, dpr = 1, view = { x: 0, y: 0, k: 6 }, bv = null, baseDirty = true, dirty = true, movedAt = 0, P = {}, hits = [], M = null;
@@ -85,7 +86,7 @@ function fit() {
 }
 const color = t => t.routes.has('a') ? C.a : t.routes.has('b') ? C.b : C.other;
 const colorVar = t => t.routes.has('a') ? 'var(--a)' : t.routes.has('b') ? 'var(--b)' : 'var(--other)';
-const inRoute = t => route.from == null || t.routes.has(route.id);
+const inRoute = t => route.from == null || (t.routes.has(route.id) && (!dir || t.way[route.id] === dir));
 
 /** Groups shapes into 15-unit squares, so only what is on screen gets painted. */
 function tiles(shapes, close, unit = 1e4) {
@@ -135,10 +136,11 @@ function drawBase() {
     const x = X(s.x), y = Y(s.y); if (x < -20 || y < -20 || x > w + 20 || y > h + 20) continue;
     const q = s.key ? 9 : k > 24 ? 7 : 3.5; near.push([x, y, s, q]); boxes.push([x - q, y - q, x + q, y + q]);
   }
+  const mx = (w - W) / 2;
   for (const [x, y, s, r] of near) {
     const name = nm(s.i), h2 = s.key ? 18 : 15; g.font = `${s.key ? 650 : 500} ${s.key ? 15.5 : 12.5}px -apple-system,system-ui,sans-serif`; const tw = g.measureText(name).width;
     for (const [a, b] of [[x + r + 5, y - h2 / 2], [x - r - 5 - tw, y - h2 / 2], [x - tw / 2, y - r - h2 - 2], [x - tw / 2, y + r + 3]]) {
-      const q = [a - 2, b, a + tw + 2, b + h2]; if (!free(q)) continue;
+      const q = [a - 2, b, a + tw + 2, b + h2]; if (!free(q) || (x > mx && x < w - mx && (q[0] < mx || q[2] > w - mx))) continue;   // keep it on screen
       boxes.push(q); write(name, a, b + h2 / 2, s.key || on.has(s.i) ? '#fff' : C.dim); break;
     }
   }
@@ -226,7 +228,7 @@ const inMin = s => { const m = Math.floor(s / 60); return m < 1 ? 'now' : m < 60
 const platform = (t, s) => t.plat[s] ? `platform ${t.plat[s]}` : '';
 const facts = (...a) => a.filter(Boolean).join(' · ');
 const row = (t, off, main, sub, tag) => `<button class="row" style="--c:${colorVar(t)}" data-t="${t.id}" data-o="${off}"><b>${main}</b><span>${sub}</span><em>${tag}</em></button>`;
-function legHTML(a, b, title) {
+function legHTML(a, b, title, count = 4) {
   const rows = [], next = [];
   const all = around(); for (const t of tripsOn(day + 1)) all.push([t, DAY]);
   for (const [t, off] of all) {
@@ -236,11 +238,12 @@ function legHTML(a, b, title) {
     else if (d > time) next.push([d, row(t, off, `${hm(d)} – ${hm(r)}`, facts(Math.round((r - d) / 60) + ' min', t.num && 'train ' + t.num, platform(t, a)), inMin(d - time))]);
   }
   next.sort((x, y) => x[0] - y[0]); rows.sort((x, y) => x[0] - y[0]);
-  return `<h2>${title}</h2>` + (rows.concat(next.slice(0, 4)).map(x => x[1]).join('') || '<p>No direct trains in the next day.</p>');
+  return `<h2>${title}</h2>` + (rows.concat(next.slice(0, count)).map(x => x[1]).join('') || '<p>No direct trains in the next day.</p>');
 }
 function listHTML() {
   const legs = routes.filter(r => r.from != null && (route.from == null || r === route));
-  return legs.map(r => legHTML(r.from, r.to, fromTo(r.from, r.to)) + legHTML(r.to, r.from, fromTo(r.to, r.from))).join('') +
+  const d = route.from == null ? 0 : dir, n = d ? 12 : 4;
+  return legs.map(r => (d >= 0 ? legHTML(r.from, r.to, fromTo(r.from, r.to), n) : '') + (d <= 0 ? legHTML(r.to, r.from, fromTo(r.to, r.from), n) : '')).join('') +
     `<p>Positions are calculated from the timetable, so delays and holiday changes are not shown. Timetable: Ministry of Transport, regular week.${D.infoSeen ? ` Train numbers and platforms: rail.co.il, Sunday to Thursday. Platforms can change, so check the station sign.` : ''} Map: © OpenStreetMap contributors, Overture Maps Foundation.</p>`;
 }
 function stationHTML() {
@@ -270,10 +273,16 @@ function sync() {
   $('play').innerHTML = playing ? '<svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg>' : '<svg viewBox="0 0 24 24"><path d="M7 4l13 8-13 8z" fill="currentColor"/></svg>';
   $('play').setAttribute('aria-label', playing ? 'Pause' : 'Play'); $('speed').textContent = speed + '×';
   document.querySelectorAll('#routes button').forEach((b, i) => b.setAttribute('aria-pressed', routes[i] === route));
+  $('dirs').hidden = route.from == null;
+  if (route.from != null) $('dirs').innerHTML = [[0, lang === 'he' ? 'שני הכיוונים' : 'Both ways'], [1, toward(route.to)], [-1, toward(route.from)]].map(([d, s]) => `<button data-w="${d}" aria-pressed="${d === dir}">${s}</button>`).join('');
   $('lang').textContent = lang === 'he' ? 'EN' : 'עב'; dirty = true; panel();
 }
+// short names for the three main stations, so the buttons fit on one line
+const SHORT = [[/נתיבות/, 'נתיבות', 'Netivot'], [/השלום/, 'השלום', 'HaShalom'], [/ירושלים/, 'ירושלים', 'Jerusalem']];
+const short = i => SHORT.find(s => s[0].test(D.stations[i][0]))[lang === 'he' ? 1 : 2];
+const toward = i => (lang === 'he' ? 'אל ' : 'To ') + short(i);
 function renderRoutes() {
-  $('routes').innerHTML = routes.map(r => `<button data-r="${r.id}" style="--c:var(--${r.id === 'all' ? 'other' : r.id})"><i></i>${r.from == null ? 'All trains' : esc(nm(r.from)) + ' ⇄ ' + esc(nm(r.to))}</button>`).join('');
+  $('routes').innerHTML = routes.map(r => `<button data-r="${r.id}" style="--c:var(--${r.id === 'all' ? 'other' : r.id})"><i></i>${r.from == null ? 'All trains' : (r.id === 'a' ? short(r.from) + ' ⇄ ' + esc(nm(r.to)) : esc(nm(r.from)) + ' ⇄ ' + short(r.to))}</button>`).join('');
 }
 function bind() {
   let dragStart; const S = $('slider');
@@ -284,6 +293,7 @@ function bind() {
   S.oninput = () => { live = false; time = +S.value; sync() };
   $('days').onclick = e => { const b = e.target.closest('button'); if (!b) return; live = false; day = +b.dataset.d; sel = null; sync() };
   $('routes').onclick = e => { const b = e.target.closest('button'); if (!b) return; route = routes.find(r => r.id === b.dataset.r); store.set('route', route.id); sel = selStation = null; follow = false; fit(); sync() };
+  $('dirs').onclick = e => { const b = e.target.closest('button'); if (!b) return; dir = +b.dataset.w; store.set('dir', dir); sel = selStation = null; follow = false; $('list').scrollTop = 0; sync() };
   $('fit').onclick = () => { follow = false; fit(); panel() };
   $('lang').onclick = () => { lang = lang === 'he' ? 'en' : 'he'; store.set('lang', lang); renderRoutes(); touch(); sync() };
 
@@ -330,7 +340,7 @@ async function main() {
   trips = D.trips.map(([p, cal, base, tt], id) => {
     const arr = [], dep = []; let t = base; for (let i = 0; i < tt.length; i += 2) { t += tt[i]; arr.push(t); t += tt[i + 1]; dep.push(t) }
     const [num = '', plat = {}] = D.info?.[id] || [];
-    return { id, num, plat, p: D.patterns[p], n: arr.length, cal, arr, dep, end: arr[arr.length - 1], routes: new Set() };
+    return { id, num, plat, p: D.patterns[p], n: arr.length, cal, arr, dep, end: arr[arr.length - 1], routes: new Set(), way: {} };
   });
   const find = re => { const i = D.stations.findIndex(s => re.test(s[0])); if (i < 0) throw Error('Station missing: ' + re); return i };
   const net = find(/נתיבות/), sha = find(/השלום/), jer = find(/ירושלים.*נבון/);
@@ -340,7 +350,7 @@ async function main() {
   for (const r of routes) {
     r.stops = new Set(); r.segs = []; if (r.from == null) continue; const use = new Set();
     for (const t of trips) {
-      let i = t.p.indexOf(r.from), j = t.p.indexOf(r.to); if (i < 0 || j < 0) continue; if (i > j) [i, j] = [j, i];
+      let i = t.p.indexOf(r.from), j = t.p.indexOf(r.to); if (i < 0 || j < 0) continue; t.way[r.id] = i < j ? 1 : -1; if (i > j) [i, j] = [j, i];
       t.routes.add(r.id); for (let k = i; k <= j; k++) { r.stops.add(t.p[k]); if (k < j) use.add(t.p[k] + '-' + t.p[k + 1]) }
     }
     r.segs = [...use].map(k => segs.get(k)); r.path = toPath(r.segs.map(s => s.pts));

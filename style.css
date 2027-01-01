@@ -1,6 +1,6 @@
 /* colours follow Google Maps' night style */
 :root{color-scheme:dark;--bg:#31384d;--text:#e8eaed;--dim:#a3abb8;--panel:#131314;--line:#2b2d30;--btn:#26282b;--on:#a8eefb;--active:#0b3c46;
- --a:#ffab5e;--b:#6ee7d0;--other:#c9d2e6}
+ --a:#ff6b66;--b:#6bb3ff;--other:#c9d2e6}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;height:100%;overflow:hidden;overscroll-behavior:none;background:var(--bg);color:var(--text);
  font:16px/1.35 -apple-system,system-ui,"Segoe UI",Roboto,sans-serif;-webkit-user-select:none;user-select:none}
@@ -16,6 +16,9 @@ body{display:grid;grid-template:"p m" 1fr "p b" auto / 350px 1fr}
 #clock{font-size:52px;font-weight:650;line-height:1;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
 #clock small{font-size:24px;font-weight:500;color:var(--dim);letter-spacing:0}
 #when{color:var(--dim);margin-top:6px}
+#dirs{display:grid;grid-template-columns:repeat(3,1fr);margin:0 14px 12px;background:var(--btn);border-radius:22px}
+#dirs button{background:none;min-width:0;padding:0 4px;font-size:14px;white-space:nowrap}
+#dirs button[aria-pressed=true]{background:var(--active);color:var(--on)}
 .seg{display:grid;gap:6px;padding:0 14px 12px}
 .seg button{display:flex;align-items:center;gap:10px;text-align:left;background:var(--btn)}
 .seg button i{width:12px;height:12px;border-radius:50%;background:var(--c);flex:none}
