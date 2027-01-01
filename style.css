@@ -1,6 +1,6 @@
 /* colours follow Google Maps' night style */
 :root{color-scheme:dark;--bg:#31384d;--text:#e8eaed;--dim:#a3abb8;--panel:#131314;--line:#2b2d30;--btn:#26282b;--on:#a8eefb;--active:#0b3c46;
- --a:#ff6b66;--b:#6bb3ff;--y:#ffd43b;--v:#e879f9;--other:#c9d2e6}
+ --a:#ff6b66;--b:#6bb3ff;--top:calc(env(safe-area-inset-top) + min(env(safe-area-inset-top), 30px));--y:#ffd43b;--v:#e879f9;--other:#c9d2e6}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;height:100%;overflow:hidden;overscroll-behavior:none;background:var(--panel);color:var(--text);
  font:16px/1.35 -apple-system,system-ui,"Segoe UI",Roboto,sans-serif;-webkit-user-select:none;user-select:none}
@@ -8,12 +8,13 @@ button,input{font:inherit;color:inherit}
 button{border:0;background:var(--btn);border-radius:22px;min-height:44px;min-width:44px;padding:0 14px;cursor:pointer}
 button:focus-visible,input:focus-visible{outline:2px solid #a8eefb;outline-offset:2px}
 [hidden]{display:none!important}
-/* a solid strip under the iPad's status bar: iPadOS blurs whatever an app draws there */
-#top{position:fixed;z-index:9;top:0;left:0;right:0;height:env(safe-area-inset-top);background:var(--panel)}
-body{padding-top:env(safe-area-inset-top);display:grid;grid-template:"p m" 1fr "p b" auto / 350px 1fr}
+/* a solid strip under the iPad's status bar: iPadOS blurs whatever an app draws there, and about 27px below it */
+#top{position:fixed;z-index:9;top:0;left:0;right:0;height:var(--top);background:var(--panel)}
+@media(display-mode:standalone){html,body{height:100vh}}      /* there, 100% leaves a gap at the bottom */
+body{padding-top:var(--top);display:grid;grid-template:"p m" 1fr "p b" auto / 350px 1fr}
 #map{grid-area:m;width:100%;height:100%;min-height:0;touch-action:none;display:block}
 #panel{grid-area:p;background:var(--panel);border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0;
- padding:16px 0 0 env(safe-area-inset-left)}
+ padding:max(4px, calc(16px - var(--top))) 0 0 env(safe-area-inset-left)}
 #panel header{padding:0 18px 12px;position:relative}
 #planbtn{position:absolute;right:14px;top:2px;background:var(--active);color:var(--on);font-size:15px;font-weight:600}
 #clock{font-size:52px;font-weight:650;line-height:1;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
@@ -53,6 +54,11 @@ input[type=text]{-webkit-user-select:text;user-select:text}
 #planbox label{display:flex;align-items:center;background:var(--btn);border-radius:22px;padding-left:16px;color:var(--dim);font-size:14px;min-width:0}
 #planbox input{flex:1;min-width:0;height:44px;border:0;background:none;color:var(--text);font-size:17px;font-weight:600;padding:0 14px 0 10px;outline-offset:-2px;border-radius:22px}
 #planbox ::placeholder{color:var(--dim);font-weight:400}
+#planbox label.now{outline:2px solid #a8eefb}#planbox input:focus-visible{outline:none}
+/* typing: make room for the stations above the on-screen keyboard */
+body.typing #days,body.typing #when{display:none}body.typing #clock{font-size:30px}body.typing #list{padding-bottom:var(--keys,0px)}
+#toast{position:fixed;z-index:10;left:50%;bottom:calc(env(safe-area-inset-bottom) + 150px);transform:translateX(-50%);background:#e8eaed;color:#131314;font-weight:600;padding:12px 20px;border-radius:24px;box-shadow:0 2px 12px #000a;max-width:90vw}
+#update.busy svg{animation:turn 1s linear infinite}@keyframes turn{to{transform:rotate(360deg)}}
 #swap{grid-area:1/2/3/3;padding:0}
 .go{background:var(--active);color:var(--on)}
 .leg .stop{min-height:44px}.leg .stop i::after{display:none}
@@ -60,7 +66,7 @@ input[type=text]{-webkit-user-select:text;user-select:text}
 .ride{display:block;text-align:left;margin:2px 14px 2px 106px;padding:8px 14px;border-radius:14px;width:calc(100% - 120px)}
 .ride b{display:block;font-weight:600}.ride small{color:var(--dim);font-size:13px}
 #list .change{margin:6px 18px 6px 106px;color:var(--text);font-size:14px}
-#mapbtns{position:fixed;right:calc(env(safe-area-inset-right) + 14px);top:calc(env(safe-area-inset-top) + 14px);display:grid;gap:8px}
+#mapbtns{position:fixed;right:calc(env(safe-area-inset-right) + 14px);top:calc(var(--top) + 14px);display:grid;gap:8px}
 #mapbtns button{background:var(--panel);box-shadow:0 1px 5px #0008;padding:0}
 svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;display:block;margin:auto}
 #bar{grid-area:b;display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;background:var(--panel);border-top:1px solid var(--line);

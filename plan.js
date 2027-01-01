@@ -107,8 +107,8 @@ function findPair(q) {
   const a = findStations(m[1])[0], b = findStations(m[2])[0]; return a != null && b != null && a !== b && plain(m[2]) ? [a, b] : null;
 }
 function pickHTML() {
-  const pair = findPair(plan.text), l = findStations(plan.text);
-  return `<h2>${plan.pick === 'from' ? 'Leaving from' : 'Going to'}</h2>` + (pair ? `<button class="row" data-pair="${pair}"><b>${fromTo(...pair)}</b></button>` : '') +
+  const pair = findPair(plan.text), l = findStations(plan.text).filter(i => i !== plan[plan.pick === 'from' ? 'to' : 'from']);
+  return (plan.from != null && plan.to != null ? '<button class="back" data-plan="cancel">‹ Back</button>' : '') + `<h2>${plan.pick === 'from' ? 'Leaving from' : 'Going to'}</h2>` + (pair ? `<button class="row" data-pair="${pair}"><b>${fromTo(...pair)}</b></button>` : '') +
     (l.map(i => `<button class="row pick" data-s="${i}"><b>${esc(nm(i))}</b><span>${esc(D.stations[i][lang === 'he' ? 1 : 0])}</span></button>`).join('') || (pair ? '' : '<p>No station with that name.</p>'));
 }
 function planHTML() {
@@ -142,6 +142,7 @@ function planTap(b) {
   else if (d.pair) { [plan.from, plan.to] = d.pair.split(',').map(Number); choose(null) }
   else if (d.j != null) { show(plan.list[d.j]); plan.open = true; $('list').scrollTop = 0; panel(); dirty = true }
   else if (d.here) { const i = selStation; openPlan(); plan[d.here] = i; const other = d.here === 'from' ? 'to' : 'from'; if (plan[other] === i) plan[other] = null; choose(plan[other] == null ? other : null) }
+  else if (d.plan === 'cancel') choose(null);
   else if (d.plan === 'list') { plan.open = plan.playing = false; plan.key = ''; $('list').scrollTop = 0; sync() }
   else if (d.plan === 'play') {
     if (plan.playing && playing) playing = plan.playing = false;
@@ -158,7 +159,7 @@ function planTick() {                     // stop the replay on arrival
 function choose(next) {
   plan.pick = null; plan.text = ''; plan.open = plan.playing = false; plan.key = ''; sel = selStation = null; $('list').scrollTop = 0;
   const name = i => i == null ? '' : D.stations[i][0]; store.set('plan', name(plan.from) + '|' + name(plan.to));
-  if (next) $(next).focus(); else if (document.activeElement) document.activeElement.blur(); sync();
+  document.activeElement?.blur(); plan.pick = next; sync();
 }
 function openPlan() {
   if (!plan.on) { plan.on = true; plan.last = route; plan.route = { id: 'plan', plan: true, from: -1, stops: new Set(), segs: [], paths: [] }; route = plan.route }
@@ -168,18 +169,19 @@ function closePlan() { plan.on = plan.open = plan.playing = false; plan.pick = n
 function planSync() {
   $('planbox').hidden = !plan.on; $('routes').hidden = plan.on; if (plan.on) $('dirs').hidden = true;
   $('planbtn').textContent = plan.on ? 'Close' : 'Plan a trip'; $('planbtn').setAttribute('aria-pressed', plan.on);
-  for (const k of ['from', 'to']) { const e = $(k); if (plan.pick !== k) e.value = plan[k] == null ? '' : nm(plan[k]); e.dir = 'auto' }
+  for (const k of ['from', 'to']) { const e = $(k); e.parentNode.classList.toggle('now', plan.pick === k); if (document.activeElement !== e) e.value = plan.pick === k || plan[k] == null ? '' : nm(plan[k]); e.dir = 'auto' }
 }
 function planInit(fav) {
+  const vv = window.visualViewport; vv?.addEventListener('resize', () => document.body.style.setProperty('--keys', Math.max(0, innerHeight - vv.height) + 'px'));
   plan.fav = fav; const at = n => { const i = D.stations.findIndex(s => s[0] === n); return i < 0 ? null : i };
   [plan.from, plan.to] = (store.get('plan') || '|').split('|').map(at); if (plan.from == null && plan.to == null) plan.from = fav[0];
-  $('planbtn').onclick = () => { if (plan.on) closePlan(); else { openPlan(); $('list').scrollTop = 0; sync(); if (plan.to == null) $('to').focus() } };
+  $('planbtn').onclick = () => { if (plan.on) closePlan(); else { openPlan(); $('list').scrollTop = 0; if (plan.from == null || plan.to == null) plan.pick = plan.from == null ? 'from' : 'to'; sync() } };
   $('swap').onclick = () => { [plan.from, plan.to] = [plan.to, plan.from]; choose(null) };
   for (const k of ['from', 'to']) {
     const e = $(k);
-    e.onfocus = () => { plan.pick = k; plan.text = ''; e.value = ''; sel = selStation = null; $('list').scrollTop = 0; panel() };
+    e.onfocus = () => { plan.pick = k; plan.text = ''; e.value = ''; sel = selStation = null; document.body.classList.add('typing'); $('list').scrollTop = 0; planSync(); panel() };
     e.oninput = () => { plan.text = e.value; $('list').scrollTop = 0; panel() };
-    e.onblur = () => setTimeout(() => { if (plan.pick === k && document.activeElement !== e && !plan.text) { plan.pick = null; sync() } }, 250);
+e.onblur = () => document.body.classList.remove('typing');
     e.onkeydown = ev => { if (ev.key === 'Enter') { const b = $('list').querySelector('.row'); if (b) planTap(b) } else if (ev.key === 'Escape') choose(null) };
   }
 }

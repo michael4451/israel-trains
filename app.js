@@ -82,7 +82,7 @@ function fit() {
   autoFit = true; let pts;
   if (route.from == null) pts = st.map(s => [s.x, s.y]); else { pts = []; for (const s of route.segs) pts.push(...s.pts) }
   const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]), a = Math.min(...xs), b = Math.max(...xs), c = Math.min(...ys), d = Math.max(...ys);
-  view = { x: (a + b) / 2, y: (c + d) / 2, k: Math.min((W - 130) / (b - a || 1), (H - 100) / (d - c || 1)) }; clampView(); touch();
+  view = { x: (a + b) / 2, y: (c + d) / 2, k: pts.length < 2 ? 40 : Math.min((W - 130) / (b - a || 1), (H - 100) / (d - c || 1)) }; clampView(); touch();
 }
 // red and blue are the two main routes; the chosen smaller route is yellow
 const tint = t => route.plan ? LEGS[legOf(t) % 2] || (t.routes.has('a') ? 'a' : t.routes.has('b') ? 'b' : 'other') : route.small && t.routes.has(route.id) ? 'y' : t.routes.has('a') ? 'a' : t.routes.has('b') ? 'b' : 'other';
@@ -366,8 +366,27 @@ function tick(now) {
   const s = Math.floor(speed > 1 && playing ? now / 200 : time); if (s !== lastSec && (live || playing)) { lastSec = s; panel() }
   requestAnimationFrame(tick);
 }
+// ---- new versions ----
+const VERSION = (document.currentScript.src.match(/v=(\d+)/) || [])[1] || '';
+let toastTimer;
+function toast(s, ms = 4000) { const e = $('toast'); e.textContent = s; e.hidden = false; clearTimeout(toastTimer); if (ms) toastTimer = setTimeout(() => { e.hidden = true }, ms) }
+/** The refresh button: download a newer version if there is one, then restart with it. */
+async function update() {
+  const b = $('update'); if (b.classList.contains('busy')) return; b.classList.add('busy'); toast('Checking for a new version…', 0);
+  try {
+    const m = /VERSION = (\d+)/.exec(await (await fetch('sw.js?now=' + Date.now(), { cache: 'no-store' })).text()); if (!m) throw 0;
+    if (+m[1] <= +VERSION) return toast(`You have the latest version (${VERSION})`);
+    toast(`Downloading version ${m[1]}…`, 0);
+    const has = async () => (await caches.keys()).join() === 'israel-trains-v' + m[1], reg = await navigator.serviceWorker.getRegistration(); await reg?.update();
+    for (let n = 0; n < 120 && !await has(); n++) await new Promise(r => setTimeout(r, 500));
+    if (!await has()) return toast('The download did not finish. Please try again.');
+    store.set('updated', 1); location.reload();
+  } catch { toast(navigator.onLine ? 'Could not check. Please try again.' : 'No internet. The app keeps working offline.') }
+  finally { b.classList.remove('busy') }
+}
 async function main() {
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => {});
+  $('update').onclick = update; if (store.get('updated')) { store.set('updated', ''); toast('Updated to version ' + VERSION) }
   D = await (await fetch('data/data.json')).json();
   for (const [a, b, g] of D.segs) segs.set(a + '-' + b, mkSeg(dec(g)));
   trips = D.trips.map(([p, cal, base, tt], id) => {
